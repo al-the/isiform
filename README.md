@@ -23,6 +23,10 @@ Built and maintained by **Malim AI Labs Social Enterprise**.
   - **Prefilled & Locked URLs**: Populate fields via `?prefill_<questionId>=value&lock_<questionId>=1` with read-only locks.
   - **Receipts & Non-PII Status Tracking**: Every submission receives a Reference ID (`sub_...`), downloadable `.txt` receipt, and public status tracker (`/track/:submissionId`) supporting `Submitted`, `Under Review`, `Approved`, and `Action Required` states.
   - **Signed Webhooks**: HMAC-SHA256 signed webhook deliveries with test triggers and delivery logs.
+- **AI Form Designer & Agent Integrations (`shared/ai-plugin.js`, `plugins/`)**
+  - Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, and any **MCP** or **OpenAPI 3.1** agent to design, validate, edit, publish, and inspect forms.
+  - Supports **Remote Streamable HTTP MCP** (`/api/ai/mcp`), a **local stdio MCP bridge** (`plugins/mcp-server/index.js`), **OpenAPI 3.1 Actions** (`/api/ai/openapi.json`), **Gemini API function calling** (`plugins/gemini/gemini-tools.json`), and a **REST v1 API** (`/api/ai/v1/*`).
+  - Uses revocable, SHA-256-hashed personal AI access tokens (`isf_ai_...`) with strict safety guarantees—no destructive form deletion via AI and zero plaintext leakage for E2EE forms.
 
 ---
 
@@ -84,6 +88,28 @@ See **[docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md)** for hosting `dist
 
 ---
 
+## AI Form Designer Integration
+
+Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any **MCP** / **OpenAPI 3.1** agent to your isiform workspace:
+
+1. Open any form → **Settings → AI Plugin & Agents** and generate a personal **`isf_ai_...`** access token (stored SHA-256 hashed, revocable anytime).
+2. Point your AI client to the endpoint for your platform:
+
+| Standard / Platform | Endpoint | Auth |
+| --- | --- | --- |
+| Universal AI Manifest | `https://isiform.dev/api/ai/manifest.json` | Public |
+| OpenAPI 3.1 Spec (ChatGPT Actions, LangChain, n8n) | `https://isiform.dev/api/ai/openapi.json` | Public spec; Bearer for calls |
+| Block & DSL Catalog (41 block types) | `https://isiform.dev/api/ai/catalog` | Public |
+| Remote Streamable HTTP MCP Server | `https://isiform.dev/api/ai/mcp` | `Authorization: Bearer isf_ai_...` |
+| REST v1 Form Designer API | `https://isiform.dev/api/ai/v1/forms` | `Authorization: Bearer isf_ai_...` |
+
+- **Step-by-step guide:** [Section 11 of `GUIDE.md`](GUIDE.md#11-ai-form-designer--agent-integrations)
+- **Platform setup docs:** [`plugins/README.md`](plugins/README.md) · [ChatGPT Custom GPT](plugins/chatgpt/custom-gpt-instructions.md) · [Gemini CLI / Antigravity / API](plugins/gemini/extension-guide.md) · [stdio MCP bridge](plugins/mcp-server/index.js)
+
+> **Privacy note:** AI tokens cannot mint/revoke other tokens, form deletion is excluded from the AI API (use `isClosed`), and submissions on E2EE forms return `encrypted: true` with `responses: null`.
+
+---
+
 ## Scripts
 
 | Command | Description |
@@ -91,7 +117,7 @@ See **[docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md)** for hosting `dist
 | `npm run dev` | Start Vite development server |
 | `npm run build` | Build production frontend into `dist/` |
 | `npm start` | Start Express API & static file server |
-| `npm test` | Run isomorphic form engine unit tests (`shared/engine.test.js`) |
+| `npm test` | Run unit tests for the form engine (`shared/engine.test.js`) and AI plugin (`shared/ai-plugin.test.js`) |
 | `npm run lint:rules` | Lint `firestore.rules` with Firebase security rules ESLint plugin |
 
 ---
@@ -103,13 +129,21 @@ See **[docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md)** for hosting `dist
 ├── shared/
 │   ├── engine.js           # Isomorphic 1D block stream, logic & validation engine
 │   ├── engine.test.js      # Node.js unit tests for engine guarantees
+│   ├── ai-plugin.js        # AI catalog, spec compiler, OpenAPI 3.1 & MCP tool definitions
+│   ├── ai-plugin.test.js   # Unit tests for AI plugin compilation & validation
 │   └── templates.js        # Built-in form & quiz template gallery
+├── plugins/
+│   ├── README.md           # Quick endpoints & multi-platform AI setup index
+│   ├── chatgpt/            # Custom GPT Actions instructions
+│   ├── gemini/             # Gemini CLI / Antigravity guide & function declarations
+│   └── mcp-server/         # Standalone stdio MCP bridge
 ├── src/
 │   ├── components/
 │   │   ├── LandingPage.jsx
 │   │   ├── BlockStreamEditor.jsx
 │   │   ├── LogicBlockEditor.jsx
 │   │   ├── RespondentRuntime.jsx
+│   │   ├── AiPluginPanel.jsx
 │   │   └── SubmissionsAndIntegrations.jsx
 │   ├── utils/
 │   │   └── e2ee.js         # Client-side ECDH P-256 + AES-256-GCM encryption
@@ -117,7 +151,7 @@ See **[docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md)** for hosting `dist
 │   ├── firebase.js
 │   └── index.css
 ├── public/                 # Static assets served at /
-├── server.js               # Express API, public form endpoints, webhooks & static host
+├── server.js               # Express API, AI/MCP endpoints, webhooks & static host
 ├── firestore.rules         # Cloud Firestore security rules
 └── firebase-blueprint.json # Firestore data model schema
 ```
