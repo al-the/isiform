@@ -38,7 +38,7 @@ export default function LandingPage({ onStartDraft }) {
       {/* Soft Prismatic Rainbow Ambient Atmosphere */}
       <div className="landing-prism-ambient" aria-hidden="true" />
 
-      {/* Transparent Centered Logo Header */}
+      {/* Transparent Centered Logo Header with Top-Right Prismatic Counter Sphere */}
       <header className="landing-topbar">
         <a
           href="/"
@@ -49,6 +49,16 @@ export default function LandingPage({ onStartDraft }) {
         >
           <span className="brand-schoolbell">isiform</span>
         </a>
+        {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
+          <div
+            className="landing-counter-sphere tabular-nums"
+            title={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
+            aria-label={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
+            aria-live="polite"
+          >
+            {publishedCount.toLocaleString()}
+          </div>
+        )}
       </header>
 
       {/* Single-Viewport Centered Hero Stage (No Scroll) */}
@@ -146,25 +156,34 @@ export default function LandingPage({ onStartDraft }) {
 
       {/* Quiet Copyright Footer */}
       <footer className="landing-footer">
-        <div className="landing-meta-row" aria-live="polite">
-          {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
-            <>
-              <span className="landing-published-counter">
-                <span className="tabular-nums">{publishedCount.toLocaleString()}</span>{' '}
-                {publishedCount === 1 ? 'form published so far' : 'forms published so far'}
-              </span>
-              <span className="landing-meta-sep" aria-hidden="true">·</span>
-            </>
-          )}
+        <nav className="landing-footer-links" aria-label="Footer links">
+          <a
+            href="/api/health"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="landing-prism-link"
+          >
+            Status
+          </a>
+          <span className="landing-meta-sep" aria-hidden="true">|</span>
           <a
             href="https://github.com/al-the/isiform/blob/main/GUIDE.md"
             target="_blank"
             rel="noopener noreferrer"
-            className="landing-guide-link"
+            className="landing-prism-link"
           >
-            How to use form
+            How-to
           </a>
-        </div>
+          <span className="landing-meta-sep" aria-hidden="true">|</span>
+          <a
+            href="https://github.com/al-the/isiform#readme"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="landing-prism-link"
+          >
+            About
+          </a>
+        </nav>
         <p className="landing-copyright">
           All right reserved Malim AI Labs Social Enterprise
         </p>

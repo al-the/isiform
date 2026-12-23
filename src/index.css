@@ -2499,33 +2499,78 @@ body.isiform-reordering * {
 /* =========================================================================
    Landing Published Counter, Multi-Target Logic Chips, & Upgraded Blocks
    ========================================================================= */
-.landing-meta-row {
+.landing-counter-sphere {
+  position: absolute;
+  right: clamp(16px, 4vw, 40px);
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 32px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0) 52%),
+    conic-gradient(
+      from 210deg,
+      #ff6b9d,
+      #fbbf24,
+      #34d399,
+      #38bdf8,
+      #a78bfa,
+      #ff6b9d
+    );
+  box-shadow:
+    0 4px 14px rgba(167, 139, 250, 0.32),
+    0 1px 4px rgba(15, 23, 42, 0.12),
+    inset 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+.landing-footer-links {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--fg-muted);
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
 }
 
 .landing-meta-sep {
-  opacity: 0.55;
-}
-
-.landing-guide-link,
-.landing-guide-link:hover,
-.landing-guide-link:visited {
-  color: inherit;
-  text-decoration: none;
-}
-
-.landing-published-counter {
-  margin: 0;
-  font-size: inherit;
+  color: var(--fg-faint);
   font-weight: 400;
-  color: inherit;
-  letter-spacing: -0.005em;
+  user-select: none;
+}
+
+.landing-prism-link,
+.landing-prism-link:visited {
+  text-decoration: none;
+  background: linear-gradient(
+    90deg,
+    #ff6b9d 0%,
+    #f59e0b 28%,
+    #10b981 55%,
+    #0ea5e9 80%,
+    #8b5cf6 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition: opacity 150ms ease;
+}
+
+.landing-prism-link:hover {
+  opacity: 0.78;
+  text-decoration: none;
 }
 
 .logic-targets-wrap {
