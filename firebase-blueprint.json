@@ -1,0 +1,269 @@
+{
+  "entities": {
+    "Form": {
+      "title": "Form",
+      "description": "An isiform document with isolated draft and published 1D block streams and stable short questionId mappings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable short form identifier matching document ID",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the form creator",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable form title extracted from FORM_TITLE block",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status: BLANK, DRAFT, or PUBLISHED",
+          "maxLength": 20,
+          "pattern": "^(BLANK|DRAFT|PUBLISHED)$"
+        },
+        "hasDraftBlocks": {
+          "type": "boolean",
+          "description": "True when draftBlocksJson diverges from publishedBlocksJson"
+        },
+        "isClosed": {
+          "type": "boolean",
+          "description": "True when form no longer accepts respondent submissions"
+        },
+        "draftBlocksJson": {
+          "type": "string",
+          "description": "JSON-serialized ordered 1D blocks[] array for author editing",
+          "maxLength": 250000
+        },
+        "publishedBlocksJson": {
+          "type": "string",
+          "description": "JSON-serialized ordered 1D blocks[] snapshot served to live respondents",
+          "maxLength": 250000
+        },
+        "questionsJson": {
+          "type": "string",
+          "description": "JSON-serialized stable short questionId to block groupUuid mappings",
+          "maxLength": 100000
+        },
+        "settingsJson": {
+          "type": "string",
+          "description": "JSON-serialized form settings (language, limits, redirectOnCompletion, uniqueSubmissionKey, styles)",
+          "maxLength": 20000
+        },
+        "submissionCount": {
+          "type": "integer",
+          "description": "Completed respondent submissions count"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 last update timestamp",
+          "maxLength": 40
+        },
+        "publishedAt": {
+          "type": "string",
+          "description": "ISO-8601 last publish timestamp or empty string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "status",
+        "hasDraftBlocks",
+        "isClosed",
+        "draftBlocksJson",
+        "publishedBlocksJson",
+        "questionsJson",
+        "settingsJson",
+        "submissionCount",
+        "createdAt",
+        "updatedAt",
+        "publishedAt"
+      ]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Authoritative server-validated respondent submission keyed by stable short questionIds.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique submission ID matching document ID",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "formId": {
+          "type": "string",
+          "description": "Target short form ID",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the form owner for scoped read/delete access",
+          "maxLength": 128
+        },
+        "respondentId": {
+          "type": "string",
+          "description": "Anonymous respondent session identifier",
+          "maxLength": 64
+        },
+        "uniqueKeyHash": {
+          "type": "string",
+          "description": "Optional deduplication key value when settings.uniqueSubmissionKey is active",
+          "maxLength": 200
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Whether the submission completed the final page"
+        },
+        "responsesJson": {
+          "type": "string",
+          "description": "JSON-serialized visible respondent answers bound to stable questionIds",
+          "maxLength": 200000
+        },
+        "calculatedFieldsJson": {
+          "type": "string",
+          "description": "JSON-serialized server-recomputed CALCULATED_FIELDS map",
+          "maxLength": 50000
+        },
+        "hiddenFieldsJson": {
+          "type": "string",
+          "description": "JSON-serialized HIDDEN_FIELDS query parameter map",
+          "maxLength": 50000
+        },
+        "submittedAt": {
+          "type": "string",
+          "description": "ISO-8601 submission timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id",
+        "formId",
+        "ownerId",
+        "respondentId",
+        "uniqueKeyHash",
+        "isCompleted",
+        "responsesJson",
+        "calculatedFieldsJson",
+        "hiddenFieldsJson",
+        "submittedAt"
+      ]
+    },
+    "Webhook": {
+      "title": "Webhook",
+      "description": "Outbound FORM_RESPONSE webhook endpoint configured by a form owner and signed with HMAC-SHA256.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique webhook ID matching document ID",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "formId": {
+          "type": "string",
+          "description": "Form short ID emitting events to this webhook",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the form owner",
+          "maxLength": 128
+        },
+        "url": {
+          "type": "string",
+          "description": "HTTPS or HTTP destination endpoint URL",
+          "maxLength": 500,
+          "pattern": "^https?://.+"
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional label for this integration endpoint",
+          "maxLength": 160
+        },
+        "signingLabel": {
+          "type": "string",
+          "description": "HMAC-SHA256 signing key identifier used in X-Isiform-Signature headers",
+          "maxLength": 128
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether FORM_RESPONSE events should be dispatched to this webhook"
+        },
+        "deliveryCount": {
+          "type": "integer",
+          "description": "Total webhook deliveries attempted"
+        },
+        "lastDeliveryStatus": {
+          "type": "string",
+          "description": "Delivery status: idle, delivered, or failed",
+          "maxLength": 32,
+          "pattern": "^(idle|delivered|failed)$"
+        },
+        "lastDeliveryCode": {
+          "type": "integer",
+          "description": "HTTP status code from the latest webhook delivery"
+        },
+        "lastDeliveredAt": {
+          "type": "string",
+          "description": "ISO-8601 timestamp of last delivery or empty string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id",
+        "formId",
+        "ownerId",
+        "url",
+        "description",
+        "signingLabel",
+        "isActive",
+        "deliveryCount",
+        "lastDeliveryStatus",
+        "lastDeliveryCode",
+        "lastDeliveredAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/forms/{formId}": {
+      "schema": "Form",
+      "description": "Owner-private form documents containing draft and published 1D block streams"
+    },
+    "/submissions/{submissionId}": {
+      "schema": "Submission",
+      "description": "Server-created respondent submissions readable and deletable by the form owner"
+    },
+    "/webhooks/{webhookId}": {
+      "schema": "Webhook",
+      "description": "Owner-managed outbound webhook endpoints for FORM_RESPONSE events"
+    }
+  }
+}

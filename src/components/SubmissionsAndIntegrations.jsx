@@ -1,0 +1,810 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Download,
+  Trash2,
+  Copy,
+  Check,
+  Send,
+  Plus,
+  ExternalLink,
+  Lock,
+  Unlock,
+  KeyRound,
+} from 'lucide-react';
+import { createShortId } from '../../shared/engine.js';
+import { generateFormKeypair, decryptSubmissionPayload } from '../utils/e2ee.js';
+
+function parseSafe(jsonStr, fallback) {
+  if (!jsonStr) return fallback;
+  try {
+    return JSON.parse(jsonStr);
+  } catch {
+    return fallback;
+  }
+}
+
+export function SubmissionsPanel({
+  form,
+  questions,
+  submissions,
+  onDeleteSubmission,
+  onUpdateWorkflowStatus,
+}) {
+  const [selectedSub, setSelectedSub] = useState(null);
+  const [secretKeyInput, setSecretKeyInput] = useState('');
+  const [decryptedBySubId, setDecryptedBySubId] = useState({});
+  const [decryptError, setDecryptError] = useState('');
+
+  const hasEncryptedRows = submissions.some((s) => {
+    const parsed = parseSafe(s.responsesJson, null);
+    return parsed && !Array.isArray(parsed) && parsed.version === 'E2EE_V1';
+  });
+
+  useEffect(() => {
+    let active = true;
+    async function tryDecryptAll() {
+      if (!secretKeyInput.trim()) {
+        setDecryptedBySubId({});
+        setDecryptError('');
+        return;
+      }
+      const nextMap = {};
+      let failed = false;
+      for (const sub of submissions) {
+        const parsed = parseSafe(sub.responsesJson, null);
+        if (parsed && !Array.isArray(parsed) && parsed.version === 'E2EE_V1') {
+          try {
+            const plain = await decryptSubmissionPayload(secretKeyInput.trim(), parsed);
+            nextMap[sub.id] = plain.responses || [];
+          } catch {
+            failed = true;
+          }
+        }
+      }
+      if (active) {
+        setDecryptedBySubId(nextMap);
+        setDecryptError(
+          failed && Object.keys(nextMap).length === 0
+            ? 'Secret key did not match these encrypted submissions.'
+            : ''
+        );
+      }
+    }
+    tryDecryptAll();
+    return () => {
+      active = false;
+    };
+  }, [secretKeyInput, submissions]);
+
+  const getRowResponses = (sub) => {
+    const parsed = parseSafe(sub.responsesJson, []);
+    if (Array.isArray(parsed)) return { encrypted: false, responses: parsed };
+    if (parsed && parsed.version === 'E2EE_V1') {
+      if (decryptedBySubId[sub.id]) {
+        return { encrypted: false, decrypted: true, responses: decryptedBySubId[sub.id] };
+      }
+      return { encrypted: true, responses: [] };
+    }
+    return { encrypted: false, responses: [] };
+  };
+
+  const exportCsv = () => {
+    if (!submissions.length) return;
+    const headers = [
+      'Reference ID',
+      'Submitted At',
+      'Workflow Status',
+      ...questions.map((q) => `${q.title} [${q.id}]`),
+    ];
+    const rows = submissions.map((sub) => {
+      const hiddenMeta = parseSafe(sub.hiddenFieldsJson, {});
+      const rowData = getRowResponses(sub);
+      const byQid = new Map();
+      rowData.responses.forEach((r) => byQid.set(r.questionId, r.answer));
+      return [
+        sub.id,
+        sub.submittedAt,
+        hiddenMeta._workflowStatus || 'Submitted',
+        ...questions.map((q) => {
+          if (rowData.encrypted) return '[ENCRYPTED]';
+          const val = byQid.get(q.id);
+          if (val === undefined || val === null) return '';
+          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+        }),
+      ];
+    });
+    const csv = [headers, ...rows]
+      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${form.id}-responses.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="clean-view">
+      <div className="clean-section">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
+              Responses
+            </h1>
+            <p style={{ margin: '4px 0 0', fontSize: 13.5, color: 'var(--fg-muted)' }}>
+              {submissions.length} {submissions.length === 1 ? 'submission' : 'submissions'} · keyed by stable <code className="kbd-hint">questionId</code>
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={submissions.length === 0}
+            onClick={exportCsv}
+          >
+            <Download size={14} /> Export CSV
+          </button>
+        </div>
+
+        {/* FormSG E2EE Client-Side Unlock Bar */}
+        {(hasEncryptedRows || form.settings?.e2eeEnabled) && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              background: 'var(--bg-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              {Object.keys(decryptedBySubId).length > 0 ? (
+                <Unlock size={15} color="var(--success)" />
+              ) : (
+                <Lock size={15} />
+              )}
+              <span>
+                <strong>Storage Mode (E2EE):</strong> Paste or upload your secret key to decrypt responses locally in your browser.
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="password"
+                aria-label="Form secret key"
+                className="compact-input"
+                style={{ width: 220, fontFamily: 'var(--font-mono)' }}
+                placeholder="isiform_sk_..."
+                value={secretKeyInput}
+                onChange={(e) => setSecretKeyInput(e.target.value)}
+              />
+              <label className="btn btn-outline btn-xs" style={{ cursor: 'pointer' }}>
+                Load .txt key
+                <input
+                  type="file"
+                  accept=".txt"
+                  style={{ display: 'none' }}
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setSecretKeyInput((await f.text()).trim());
+                  }}
+                />
+              </label>
+            </div>
+            {decryptError && (
+              <div style={{ width: '100%', fontSize: 12, color: 'var(--danger)' }}>
+                {decryptError}
+              </div>
+            )}
+          </div>
+        )}
+
+        {submissions.length === 0 ? (
+          <div style={{ padding: '44px 20px', textAlign: 'center', color: 'var(--fg-muted)', border: '1px dashed var(--border)', borderRadius: 'var(--radius-md)' }}>
+            No submissions yet. Publish your form to start collecting responses.
+          </div>
+        ) : (
+          <div className="clean-table-wrap">
+            <table className="clean-table">
+              <thead>
+                <tr>
+                  <th>Reference</th>
+                  <th>Status</th>
+                  {questions.map((q) => (
+                    <th key={q.id}>
+                      {q.title} <span className="kbd-hint">{q.id}</span>
+                    </th>
+                  ))}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {submissions.map((sub) => {
+                  const hiddenMeta = parseSafe(sub.hiddenFieldsJson, {});
+                  const status = hiddenMeta._workflowStatus || 'Submitted';
+                  const rowInfo = getRowResponses(sub);
+                  const byQid = new Map();
+                  rowInfo.responses.forEach((r) => byQid.set(r.questionId, r.answer));
+
+                  return (
+                    <tr key={sub.id}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 600 }}>
+                          {sub.id}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                          {new Date(sub.submittedAt).toLocaleDateString()}
+                        </div>
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <select
+                          aria-label="Submission workflow status"
+                          className="compact-select"
+                          value={status}
+                          onChange={(e) => onUpdateWorkflowStatus?.(sub.id, e.target.value)}
+                        >
+                          <option value="Submitted">Submitted</option>
+                          <option value="Under Review">Under Review</option>
+                          <option value="Approved">Approved</option>
+                          <option value="Action Required">Action Required</option>
+                        </select>
+                      </td>
+                      {questions.map((q) => {
+                        if (rowInfo.encrypted) {
+                          return (
+                            <td key={q.id} style={{ color: 'var(--fg-muted)' }}>
+                              <span className="pill-status e2ee">
+                                <Lock size={10} /> Encrypted
+                              </span>
+                            </td>
+                          );
+                        }
+                        const ans = byQid.get(q.id);
+                        const rendered =
+                          ans === undefined || ans === null
+                            ? '—'
+                            : Array.isArray(ans)
+                            ? ans
+                                .map((item) =>
+                                  typeof item === 'object' ? JSON.stringify(item) : String(item)
+                                )
+                                .join(', ')
+                            : typeof ans === 'object'
+                            ? JSON.stringify(ans)
+                            : String(ans);
+                        return <td key={q.id}>{rendered}</td>;
+                      })}
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => setSelectedSub(sub)}
+                          >
+                            JSON
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Delete response"
+                            onClick={() => onDeleteSubmission(sub.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {selectedSub && (
+        <div className="clean-section">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 13.5 }}>Payload · {selectedSub.id}</strong>
+            <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSelectedSub(null)}>
+              Close
+            </button>
+          </div>
+          <pre
+            style={{
+              margin: 0,
+              padding: 14,
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 12,
+              overflowX: 'auto',
+            }}
+          >
+            {JSON.stringify(
+              {
+                id: selectedSub.id,
+                submittedAt: selectedSub.submittedAt,
+                responses: decryptedBySubId[selectedSub.id] || parseSafe(selectedSub.responsesJson, []),
+                metadata: parseSafe(selectedSub.hiddenFieldsJson, {}),
+              },
+              null,
+              2
+            )}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SharePanel({ form, questions, isSavedToCloud }) {
+  const [copied, setCopied] = useState('');
+  const [prefillQid, setPrefillQid] = useState(questions[0]?.id || '');
+  const [prefillVal, setPrefillVal] = useState('');
+  const [prefillLock, setPrefillLock] = useState(true);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const shareUrl = `${origin}/r/${form.id}`;
+  const embedSnippet = `<iframe src="${shareUrl}" width="100%" height="640" frameborder="0" title="${form.title}"></iframe>`;
+
+  const prefilledUrl = (() => {
+    if (!prefillQid || !prefillVal.trim()) return shareUrl;
+    const sp = new URLSearchParams();
+    sp.set(`prefill_${prefillQid}`, prefillVal.trim());
+    if (prefillLock) sp.set(`lock_${prefillQid}`, '1');
+    return `${shareUrl}?${sp.toString()}`;
+  })();
+
+  const copy = (key, text) => {
+    navigator.clipboard?.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(''), 1800);
+  };
+
+  return (
+    <div className="clean-view">
+      <div className="clean-section">
+        <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
+          Share form
+        </h1>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            readOnly
+            aria-label="Shareable respondent link"
+            className="tally-field-box"
+            style={{ maxWidth: 440, fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
+            value={shareUrl}
+          />
+          <button type="button" className="btn btn-outline" onClick={() => copy('url', shareUrl)}>
+            {copied === 'url' ? <Check size={14} /> : <Copy size={14} />}
+            {copied === 'url' ? 'Copied' : 'Copy link'}
+          </button>
+          {form.status === 'PUBLISHED' && isSavedToCloud && (
+            <a
+              href={shareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary"
+            >
+              <ExternalLink size={14} /> Open live form
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* FormSG URL Prefill + Tamper-Lock Link Generator */}
+      <div className="clean-section">
+        <div>
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px' }}>
+            Prefilled & locked link generator
+          </h2>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
+            Pre-populate respondent fields via URL parameters and optionally lock them read-only.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <select
+            aria-label="Question to prefill"
+            className="tally-field-box"
+            style={{ maxWidth: 220 }}
+            value={prefillQid}
+            onChange={(e) => setPrefillQid(e.target.value)}
+          >
+            <option value="">Select field...</option>
+            {questions
+              .filter((q) => q.fieldCategory === 'INPUT_FIELD')
+              .map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.title} [{q.id}]
+                </option>
+              ))}
+          </select>
+          <input
+            type="text"
+            aria-label="Prefill value"
+            className="tally-field-box"
+            style={{ maxWidth: 220 }}
+            placeholder="Prefilled value..."
+            value={prefillVal}
+            onChange={(e) => setPrefillVal(e.target.value)}
+          />
+          <label style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={prefillLock}
+              onChange={(e) => setPrefillLock(e.target.checked)}
+            />
+            Lock field (read-only)
+          </label>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            readOnly
+            aria-label="Generated prefilled URL"
+            className="tally-field-box"
+            style={{ maxWidth: 440, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            value={prefilledUrl}
+          />
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => copy('prefill', prefilledUrl)}
+          >
+            {copied === 'prefill' ? <Check size={14} /> : <Copy size={14} />}
+            Copy prefilled link
+          </button>
+        </div>
+      </div>
+
+      <div className="clean-section">
+        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Embed iframe</h2>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            readOnly
+            aria-label="Embed snippet"
+            className="tally-field-box"
+            style={{ maxWidth: 440, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            value={embedSnippet}
+          />
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => copy('embed', embedSnippet)}
+          >
+            {copied === 'embed' ? <Check size={14} /> : <Copy size={14} />}
+            Copy code
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SettingsAndWebhooksPanel({
+  form,
+  settings,
+  questions,
+  webhooks,
+  onUpdateSettings,
+  onToggleClosed,
+  onCreateWebhook,
+  onToggleWebhook,
+  onDeleteWebhook,
+  onTestWebhook,
+}) {
+  const [generatedSecretKey, setGeneratedSecretKey] = useState('');
+  const [whUrl, setWhUrl] = useState('');
+  const [whDesc, setWhDesc] = useState('');
+  const [testingId, setTestingId] = useState('');
+  const [testNotice, setTestNotice] = useState('');
+
+  const enableE2eeMode = async () => {
+    const pair = await generateFormKeypair();
+    setGeneratedSecretKey(pair.secretKey);
+    await onUpdateSettings({
+      e2eeEnabled: true,
+      e2eePublicKey: pair.publicKey,
+    });
+    // Auto-download secret key file just like FormSG Storage Mode
+    const blob = new Blob([pair.secretKey], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `isiform-secret-key-${form.id}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const disableE2eeMode = async () => {
+    setGeneratedSecretKey('');
+    await onUpdateSettings({
+      e2eeEnabled: false,
+      e2eePublicKey: '',
+    });
+  };
+
+  const handleAddWebhook = async (e) => {
+    e.preventDefault();
+    if (!whUrl.trim()) return;
+    await onCreateWebhook({
+      url: whUrl.trim(),
+      description: whDesc.trim() || 'Webhook endpoint',
+      signingLabel: `whsec_${createShortId(16)}`,
+    });
+    setWhUrl('');
+    setWhDesc('');
+  };
+
+  return (
+    <div className="clean-view">
+      {/* FormSG End-to-End Encrypted Storage Mode */}
+      <div className="clean-section">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+          <div style={{ maxWidth: 560 }}>
+            <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 6px' }}>
+              Settings & Integrations
+            </h1>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: '16px 0 4px', display: 'flex', alignItems: 'center', gap: 7 }}>
+              <KeyRound size={16} /> End-to-End Encrypted Storage Mode
+            </h2>
+            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
+              Inspired by FormSG Storage Mode: respondent browsers encrypt answers with an asymmetric ECDH P-256 public key before submission. Only your downloaded secret key can decrypt responses.
+            </p>
+          </div>
+
+          {settings.e2eeEnabled ? (
+            <button type="button" className="btn btn-outline" onClick={disableE2eeMode}>
+              Disable E2EE
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={enableE2eeMode}>
+              <Lock size={13} /> Enable E2EE & download key
+            </button>
+          )}
+        </div>
+
+        {generatedSecretKey && (
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              background: 'var(--bg-subtle)',
+              fontSize: 12.5,
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>
+              Save your secret key — we never store a copy on the server:
+            </div>
+            <code
+              style={{
+                display: 'block',
+                wordBreak: 'break-all',
+                fontFamily: 'var(--font-mono)',
+                padding: 8,
+                background: 'var(--bg)',
+                border: '1px solid var(--border)',
+                borderRadius: 4,
+              }}
+            >
+              {generatedSecretKey}
+            </code>
+          </div>
+        )}
+      </div>
+
+      {/* Form Controls */}
+      <div className="clean-section">
+        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Access & receipts</h2>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5 }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(form.isClosed)}
+              onChange={(e) => onToggleClosed(e.target.checked)}
+            />
+            Close form to new submissions
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={settings.enableReceipt !== false}
+              onChange={(e) => onUpdateSettings({ enableReceipt: e.target.checked })}
+            />
+            Issue official submission receipt & Reference ID on completion
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={settings.enableStatusTracker !== false}
+              onChange={(e) => onUpdateSettings({ enableStatusTracker: e.target.checked })}
+            />
+            Enable public status tracker page (/track/sub_...)
+          </label>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginTop: 6 }}>
+          <div>
+            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
+              Submit button label
+            </label>
+            <input
+              type="text"
+              className="tally-field-box"
+              value={settings.submitButtonLabel || 'Submit'}
+              onChange={(e) => onUpdateSettings({ submitButtonLabel: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
+              Response limit (0 = unlimited)
+            </label>
+            <input
+              type="number"
+              min={0}
+              className="tally-field-box"
+              value={settings.submissionLimit ?? 0}
+              onChange={(e) =>
+                onUpdateSettings({ submissionLimit: Math.max(0, Number(e.target.value) || 0) })
+              }
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
+              Deduplicate by field
+            </label>
+            <select
+              className="tally-field-box"
+              value={settings.uniqueSubmissionKey || ''}
+              onChange={(e) => onUpdateSettings({ uniqueSubmissionKey: e.target.value })}
+            >
+              <option value="">Allow multiple submissions</option>
+              {questions
+                .filter((q) => q.fieldCategory === 'INPUT_FIELD')
+                .map((q) => (
+                  <option key={q.id} value={q.id}>
+                    Unique {q.title} [{q.id}]
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
+              Redirect URL on completion
+            </label>
+            <input
+              type="url"
+              className="tally-field-box"
+              placeholder="https://..."
+              value={settings.redirectOnCompletion || ''}
+              onChange={(e) => onUpdateSettings({ redirectOnCompletion: e.target.value })}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Signed Webhooks */}
+      <div className="clean-section">
+        <div>
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px' }}>Signed webhooks</h2>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
+            Dispatches <code className="kbd-hint">FORM_RESPONSE</code> payloads signed with{' '}
+            <code className="kbd-hint">X-Isiform-Signature</code> (HMAC-SHA256).
+          </p>
+        </div>
+
+        <form onSubmit={handleAddWebhook} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            type="url"
+            required
+            aria-label="Webhook URL"
+            className="tally-field-box"
+            style={{ maxWidth: 320 }}
+            placeholder="https://hooks.example.com/isiform"
+            value={whUrl}
+            onChange={(e) => setWhUrl(e.target.value)}
+          />
+          <input
+            type="text"
+            aria-label="Webhook label"
+            className="tally-field-box"
+            style={{ maxWidth: 200 }}
+            placeholder="Label (optional)"
+            value={whDesc}
+            onChange={(e) => setWhDesc(e.target.value)}
+          />
+          <button type="submit" className="btn btn-outline">
+            <Plus size={14} /> Add webhook
+          </button>
+        </form>
+
+        {testNotice && <div style={{ fontSize: 12.5, color: 'var(--fg-secondary)' }}>{testNotice}</div>}
+
+        {webhooks.length > 0 && (
+          <div className="clean-table-wrap">
+            <table className="clean-table">
+              <thead>
+                <tr>
+                  <th>Endpoint</th>
+                  <th>Signing ID</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {webhooks.map((wh) => (
+                  <tr key={wh.id}>
+                    <td>
+                      <div style={{ fontWeight: 500 }}>{wh.description}</div>
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                        {wh.url}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="kbd-hint">{wh.signingLabel}</span>
+                    </td>
+                    <td>
+                      <span className={`pill-status ${wh.lastDeliveryStatus === 'delivered' ? 'live' : ''}`}>
+                        {wh.lastDeliveryStatus || 'idle'} ({wh.deliveryCount || 0})
+                      </span>
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-xs"
+                          disabled={testingId === wh.id}
+                          onClick={async () => {
+                            setTestingId(wh.id);
+                            setTestNotice('');
+                            try {
+                              const r = await onTestWebhook(wh.id);
+                              setTestNotice(`Test ping: ${r.deliveryStatus} (HTTP ${r.statusCode || 'net'})`);
+                            } catch (err) {
+                              setTestNotice(err?.message || 'Ping failed');
+                            } finally {
+                              setTestingId('');
+                            }
+                          }}
+                        >
+                          <Send size={11} /> Test
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => onToggleWebhook(wh.id, !wh.isActive)}
+                        >
+                          {wh.isActive ? 'Pause' : 'Resume'}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onDeleteWebhook(wh.id)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
