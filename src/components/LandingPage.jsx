@@ -38,7 +38,7 @@ export default function LandingPage({ onStartDraft }) {
       {/* Soft Prismatic Rainbow Ambient Atmosphere */}
       <div className="landing-prism-ambient" aria-hidden="true" />
 
-      {/* Transparent Centered Logo Header with Top-Right Prismatic Counter Sphere */}
+      {/* Transparent Centered Logo Header */}
       <header className="landing-topbar">
         <a
           href="/"
@@ -49,16 +49,6 @@ export default function LandingPage({ onStartDraft }) {
         >
           <span className="brand-schoolbell">isiform</span>
         </a>
-        {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
-          <div
-            className="landing-counter-sphere tabular-nums"
-            title={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
-            aria-label={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
-            aria-live="polite"
-          >
-            {publishedCount.toLocaleString()}
-          </div>
-        )}
       </header>
 
       {/* Single-Viewport Centered Hero Stage (No Scroll) */}
@@ -157,13 +147,13 @@ export default function LandingPage({ onStartDraft }) {
       {/* Quiet Copyright Footer */}
       <footer className="landing-footer">
         <nav className="landing-footer-links" aria-label="Footer links">
+          {/* TODO: replace href with your live isiform feedback form URL */}
           <a
-            href="/api/health"
-            target="_blank"
-            rel="noopener noreferrer"
+            href="#"
+            onClick={(e) => e.preventDefault()}
             className="landing-prism-link"
           >
-            Status
+            Feedback
           </a>
           <span className="landing-meta-sep" aria-hidden="true">|</span>
           <a
@@ -188,6 +178,18 @@ export default function LandingPage({ onStartDraft }) {
           All right reserved Malim AI Labs Social Enterprise
         </p>
       </footer>
+
+      {/* Bottom-Right Prismatic Counter Sphere */}
+      {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
+        <div
+          className="landing-counter-sphere tabular-nums"
+          title={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
+          aria-label={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
+          aria-live="polite"
+        >
+          {publishedCount.toLocaleString()}
+        </div>
+      )}
     </div>
   );
 }

@@ -2500,10 +2500,10 @@ body.isiform-reordering * {
    Landing Published Counter, Multi-Target Logic Chips, & Upgraded Blocks
    ========================================================================= */
 .landing-counter-sphere {
-  position: absolute;
+  position: fixed;
   right: clamp(16px, 4vw, 40px);
-  top: 50%;
-  transform: translateY(-50%);
+  bottom: clamp(14px, 2.5vw, 24px);
+  z-index: 20;
   min-width: 32px;
   height: 32px;
   padding: 0 9px;
