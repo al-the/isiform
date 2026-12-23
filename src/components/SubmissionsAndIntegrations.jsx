@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { createShortId } from '../../shared/engine.js';
 import { generateFormKeypair, decryptSubmissionPayload } from '../utils/e2ee.js';
+import { AiPluginPanel } from './AiPluginPanel.jsx';
 
 function parseSafe(jsonStr, fallback) {
   if (!jsonStr) return fallback;
@@ -549,6 +550,7 @@ export function SettingsAndWebhooksPanel({
   settings,
   questions,
   webhooks,
+  getIdToken,
   onUpdateSettings,
   onToggleClosed,
   onCreateWebhook,
@@ -859,6 +861,8 @@ export function SettingsAndWebhooksPanel({
           </div>
         )}
       </div>
+
+      <AiPluginPanel form={form} getIdToken={getIdToken} />
     </div>
   );
 }

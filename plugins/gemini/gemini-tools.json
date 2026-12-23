@@ -1,0 +1,123 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "isiform_get_catalog",
+      "description": "Get all 41 isiform block types, friendly DSL aliases, conditional operators, and an example form payload.",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {}
+      }
+    },
+    {
+      "name": "isiform_list_forms",
+      "description": "List all forms owned by the authenticated user on isiform.",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {}
+      }
+    },
+    {
+      "name": "isiform_get_form",
+      "description": "Get a form summary, question IDs, URLs, and optionally its full 1D block stream.",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "formId": {
+            "type": "STRING",
+            "description": "Short form ID."
+          },
+          "includeBlocks": {
+            "type": "BOOLEAN",
+            "description": "Set true to include the full raw blocks array."
+          }
+        },
+        "required": ["formId"]
+      }
+    },
+    {
+      "name": "isiform_create_form",
+      "description": "Create a new isiform draft (or published form) from a simplified fields list.",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "title": {
+            "type": "STRING",
+            "description": "Form title."
+          },
+          "description": {
+            "type": "STRING",
+            "description": "Optional intro paragraph."
+          },
+          "fields": {
+            "type": "ARRAY",
+            "description": "Simplified field list ({ type, label, required, options, placeholder, description }).",
+            "items": {
+              "type": "OBJECT",
+              "properties": {
+                "type": { "type": "STRING" },
+                "label": { "type": "STRING" },
+                "description": { "type": "STRING" },
+                "placeholder": { "type": "STRING" },
+                "required": { "type": "BOOLEAN" },
+                "options": {
+                  "type": "ARRAY",
+                  "items": { "type": "STRING" }
+                }
+              },
+              "required": ["type"]
+            }
+          },
+          "publish": {
+            "type": "BOOLEAN",
+            "description": "Immediately publish the form if true."
+          }
+        },
+        "required": ["title"]
+      }
+    },
+    {
+      "name": "isiform_update_form",
+      "description": "Update a form title, append fields, replace fields, or close/reopen submissions.",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "formId": { "type": "STRING" },
+          "title": { "type": "STRING" },
+          "appendFields": {
+            "type": "ARRAY",
+            "items": { "type": "OBJECT" }
+          },
+          "fields": {
+            "type": "ARRAY",
+            "items": { "type": "OBJECT" }
+          },
+          "isClosed": { "type": "BOOLEAN" }
+        },
+        "required": ["formId"]
+      }
+    },
+    {
+      "name": "isiform_publish_form",
+      "description": "Publish a form draft and get its live respondent link (/r/{formId}).",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "formId": { "type": "STRING" }
+        },
+        "required": ["formId"]
+      }
+    },
+    {
+      "name": "isiform_list_submissions",
+      "description": "List recent submissions for a form. E2EE-encrypted submissions are flagged and never decrypted.",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "formId": { "type": "STRING" },
+          "limit": { "type": "INTEGER" }
+        },
+        "required": ["formId"]
+      }
+    }
+  ]
+}

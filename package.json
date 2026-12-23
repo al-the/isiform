@@ -23,7 +23,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server.js",
-    "test": "node --test shared/engine.test.js",
+    "test": "node --test shared/engine.test.js shared/ai-plugin.test.js",
     "lint:rules": "eslint firestore.rules"
   },
   "dependencies": {

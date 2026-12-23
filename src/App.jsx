@@ -1068,6 +1068,7 @@ function StudioWorkspace() {
             settings={workingForm.settings}
             questions={workingForm.questions}
             webhooks={formWebhooks}
+            getIdToken={signedInUser ? () => signedInUser.getIdToken() : null}
             onUpdateSettings={handleUpdateSettings}
             onToggleClosed={handleToggleClosed}
             onCreateWebhook={handleCreateWebhook}

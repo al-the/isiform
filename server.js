@@ -16,6 +16,17 @@ import {
   buildAndVerifySubmission,
   createShortId,
 } from './shared/engine.js';
+import {
+  AI_PLUGIN_VERSION,
+  MCP_TOOLS,
+  MCP_PROMPTS,
+  getAiCatalog,
+  compileFieldSpecToBlocks,
+  validateAndNormalizeAiFormInput,
+  summarizeFormForAi,
+  buildOpenApiSpec,
+  buildAiPluginManifest,
+} from './shared/ai-plugin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1062,6 +1073,678 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
     }
     console.error('Submission error:', err);
     return res.status(500).json({ error: 'Failed to record form response.' });
+  }
+});
+
+// =====================================================================
+// AI Form Designer Plugin API (ChatGPT Actions, Gemini, MCP, Agents)
+// =====================================================================
+const AI_TOKENS_COLLECTION = '_ai_tokens';
+const aiApiRateLimit = createRateLimiter({
+  windowMs: 60_000,
+  max: 60,
+  keyFn: (req) => req.user?.uid || getClientIp(req),
+});
+
+function hashAiToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+function resolveRequestBaseUrl(req) {
+  const fwdProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
+  const fwdHost = String(req.get('x-forwarded-host') || '').split(',')[0].trim();
+  const proto = fwdProto === 'https' || fwdProto === 'http' ? fwdProto : req.protocol || 'https';
+  const host = fwdHost || req.get('host') || 'isiform.dev';
+  return `${proto}://${host}`;
+}
+
+function isSafeTokenMatch(storedHash, candidateHash) {
+  try {
+    const a = Buffer.from(String(storedHash || ''), 'hex');
+    const b = Buffer.from(String(candidateHash || ''), 'hex');
+    if (a.length !== 32 || b.length !== 32) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+async function requireAuthOrAiToken(req, res, next) {
+  const apiKeyHeader = String(req.headers['x-isiform-api-key'] || '').trim();
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const candidate = apiKeyHeader || bearer;
+
+  if (!candidate) {
+    return res.status(401).json({
+      error: 'Authentication required. Provide Authorization: Bearer isf_ai_... or X-Isiform-API-Key.',
+    });
+  }
+
+  // Personal AI Access Token (prefixed with isf_ai_)
+  if (candidate.startsWith('isf_ai_')) {
+    try {
+      const tokenHash = hashAiToken(candidate);
+      const snap = await adminDb
+        .collection(AI_TOKENS_COLLECTION)
+        .where('tokenHash', '==', tokenHash)
+        .limit(1)
+        .get();
+
+      if (snap.empty) {
+        return res.status(401).json({ error: 'Invalid or revoked AI access token.' });
+      }
+      const docSnap = snap.docs[0];
+      const tokenData = docSnap.data();
+      if (tokenData.revokedAt || !isSafeTokenMatch(tokenData.tokenHash, tokenHash)) {
+        return res.status(401).json({ error: 'AI access token has been revoked.' });
+      }
+
+      req.user = {
+        uid: tokenData.ownerId,
+        authMethod: 'ai_token',
+        tokenId: docSnap.id,
+        scopes: Array.isArray(tokenData.scopes) ? tokenData.scopes : ['forms:read', 'forms:write', 'submissions:read'],
+      };
+
+      // Best-effort lastUsedAt update without blocking the response
+      docSnap.ref.update({ lastUsedAt: new Date().toISOString() }).catch(() => {});
+      return next();
+    } catch (err) {
+      console.error('AI token auth error:', err);
+      return res.status(500).json({ error: 'Failed to verify AI access token.' });
+    }
+  }
+
+  // Fallback to standard Firebase ID Token
+  try {
+    const decoded = await adminAuth.verifyIdToken(candidate);
+    req.user = {
+      ...decoded,
+      authMethod: 'firebase_id_token',
+      scopes: ['forms:read', 'forms:write', 'submissions:read'],
+    };
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired authentication token.' });
+  }
+}
+
+// Scoped CORS for AI plugin discovery, ChatGPT Actions, Gemini & remote MCP clients
+app.use('/api/ai', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Isiform-API-Key, Mcp-Session-Id'
+  );
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  return next();
+});
+
+// Public discovery endpoints
+app.get('/api/ai/manifest.json', aiApiRateLimit, (req, res) => {
+  res.json(buildAiPluginManifest({ baseUrl: resolveRequestBaseUrl(req) }));
+});
+
+app.get('/api/ai/openapi.json', aiApiRateLimit, (req, res) => {
+  res.json(buildOpenApiSpec({ baseUrl: resolveRequestBaseUrl(req) }));
+});
+
+app.get('/api/ai/catalog', aiApiRateLimit, (_req, res) => {
+  res.json(getAiCatalog());
+});
+
+// Owner-only AI access token management (strictly requires Firebase ID token)
+app.get('/api/ai/tokens', requireAuth, async (req, res) => {
+  try {
+    const snap = await adminDb
+      .collection(AI_TOKENS_COLLECTION)
+      .where('ownerId', '==', req.user.uid)
+      .get();
+    const tokens = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((t) => !t.revokedAt)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .map((t) => ({
+        id: t.id,
+        label: t.label,
+        prefix: t.prefix,
+        scopes: t.scopes || ['forms:read', 'forms:write', 'submissions:read'],
+        createdAt: t.createdAt || '',
+        lastUsedAt: t.lastUsedAt || '',
+      }));
+    return res.json({ tokens });
+  } catch (err) {
+    console.error('List AI tokens error:', err);
+    return res.status(500).json({ error: 'Failed to load AI access tokens.' });
+  }
+});
+
+app.post('/api/ai/tokens', requireAuth, aiApiRateLimit, async (req, res) => {
+  try {
+    const label = String(req.body?.label || 'AI Form Designer Token').trim().slice(0, 80);
+    if (!label) {
+      return res.status(400).json({ error: 'Token label is required.' });
+    }
+    const existingSnap = await adminDb
+      .collection(AI_TOKENS_COLLECTION)
+      .where('ownerId', '==', req.user.uid)
+      .get();
+    const activeCount = existingSnap.docs.filter((d) => !d.data().revokedAt).length;
+    if (activeCount >= 10) {
+      return res.status(400).json({ error: 'Maximum of 10 active AI tokens per account. Revoke an unused token first.' });
+    }
+
+    const secret = crypto.randomBytes(24).toString('base64url');
+    const plaintextToken = `isf_ai_${secret}`;
+    const tokenHash = hashAiToken(plaintextToken);
+    const tokenId = `tok_${createShortId(10)}`;
+    const now = new Date().toISOString();
+    const record = {
+      id: tokenId,
+      ownerId: req.user.uid,
+      label,
+      prefix: `${plaintextToken.slice(0, 12)}...`,
+      tokenHash,
+      scopes: ['forms:read', 'forms:write', 'submissions:read'],
+      createdAt: now,
+      lastUsedAt: '',
+      revokedAt: '',
+    };
+
+    await adminDb.collection(AI_TOKENS_COLLECTION).doc(tokenId).set(record);
+    return res.status(201).json({
+      id: tokenId,
+      label,
+      prefix: record.prefix,
+      scopes: record.scopes,
+      createdAt: now,
+      token: plaintextToken,
+    });
+  } catch (err) {
+    console.error('Create AI token error:', err);
+    return res.status(500).json({ error: 'Failed to create AI access token.' });
+  }
+});
+
+app.delete('/api/ai/tokens/:tokenId', requireAuth, async (req, res) => {
+  try {
+    const { tokenId } = req.params;
+    const ref = adminDb.collection(AI_TOKENS_COLLECTION).doc(tokenId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Token not found.' });
+    if (snap.data().ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden: you do not own this token.' });
+    }
+    await ref.update({ revokedAt: new Date().toISOString() });
+    return res.json({ id: tokenId, revoked: true });
+  } catch (err) {
+    console.error('Revoke AI token error:', err);
+    return res.status(500).json({ error: 'Failed to revoke AI access token.' });
+  }
+});
+
+// Shared server-side form operations used by both REST v1 and MCP JSON-RPC
+async function aiListForms(ownerId, origin) {
+  const snap = await adminDb.collection('forms').where('ownerId', '==', ownerId).get();
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+    .map((f) => summarizeFormForAi(f, { origin, includeBlocks: false }));
+}
+
+async function aiGetForm(ownerId, formId, origin, includeBlocks = false) {
+  const snap = await adminDb.collection('forms').doc(String(formId || '')).get();
+  if (!snap.exists) {
+    const err = new Error('Form not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const data = { id: snap.id, ...snap.data() };
+  if (data.ownerId !== ownerId) {
+    const err = new Error('Forbidden: you do not own this form.');
+    err.statusCode = 403;
+    throw err;
+  }
+  return summarizeFormForAi(data, { origin, includeBlocks });
+}
+
+async function aiCreateForm(ownerId, input, origin) {
+  const compiled = validateAndNormalizeAiFormInput(input || {}, []);
+  const serializedBlocks = JSON.stringify(compiled.blocks);
+  const serializedQuestions = JSON.stringify(compiled.questions);
+  if (serializedBlocks.length > 250_000 || serializedQuestions.length > 100_000) {
+    const err = new Error('Form schema exceeds maximum allowed size.');
+    err.statusCode = 413;
+    throw err;
+  }
+
+  let formId = createShortId(6);
+  for (let i = 0; i < 4; i++) {
+    const existsSnap = await adminDb.collection('forms').doc(formId).get();
+    if (!existsSnap.exists) break;
+    formId = createShortId(7);
+  }
+
+  const shouldPublish = Boolean(input?.publish);
+  const now = new Date().toISOString();
+  const docData = {
+    id: formId,
+    ownerId,
+    title: compiled.title,
+    status: shouldPublish ? 'PUBLISHED' : 'DRAFT',
+    hasDraftBlocks: !shouldPublish,
+    isClosed: false,
+    draftBlocksJson: serializedBlocks,
+    publishedBlocksJson: shouldPublish ? serializedBlocks : '[]',
+    questionsJson: serializedQuestions,
+    settingsJson: JSON.stringify({ language: 'en', e2eeEnabled: false }),
+    submissionCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    publishedAt: shouldPublish ? now : '',
+  };
+
+  await adminDb.collection('forms').doc(formId).set(docData);
+  if (shouldPublish) {
+    await STATS_DOC_REF.set(
+      {
+        totalPublishedEver: FieldValue.increment(1),
+        totalPublishActions: FieldValue.increment(1),
+        lastPublishedAt: now,
+        updatedAt: now,
+      },
+      { merge: true }
+    ).catch(() => {});
+    publicStatsCache.expiresAt = 0;
+  }
+
+  return summarizeFormForAi(docData, { origin, includeBlocks: false });
+}
+
+async function aiUpdateForm(ownerId, formId, input, origin) {
+  const formRef = adminDb.collection('forms').doc(String(formId || ''));
+  const snap = await formRef.get();
+  if (!snap.exists) {
+    const err = new Error('Form not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const existing = { id: snap.id, ...snap.data() };
+  if (existing.ownerId !== ownerId) {
+    const err = new Error('Forbidden: you do not own this form.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const existingBlocks = safeJsonParse(existing.draftBlocksJson, []);
+  const existingQuestions = safeJsonParse(existing.questionsJson, []);
+  let nextBlocks = existingBlocks;
+  let nextQuestions = existingQuestions;
+  let nextTitle = existing.title || 'Untitled Form';
+  let blocksChanged = false;
+
+  if (Array.isArray(input?.blocks) && input.blocks.length > 0) {
+    const compiled = validateAndNormalizeAiFormInput({ title: input.title, blocks: input.blocks }, existingQuestions);
+    nextBlocks = compiled.blocks;
+    nextQuestions = compiled.questions;
+    nextTitle = compiled.title;
+    blocksChanged = true;
+  } else if (Array.isArray(input?.fields)) {
+    const compiled = validateAndNormalizeAiFormInput(
+      { title: input.title || nextTitle, description: input.description || '', fields: input.fields },
+      existingQuestions
+    );
+    nextBlocks = compiled.blocks;
+    nextQuestions = compiled.questions;
+    nextTitle = compiled.title;
+    blocksChanged = true;
+  } else if (Array.isArray(input?.appendFields) && input.appendFields.length > 0) {
+    const appended = [];
+    for (const f of input.appendFields) {
+      appended.push(...compileFieldSpecToBlocks(f));
+    }
+    const merged = [...existingBlocks, ...appended];
+    const check = validateBlockStream(merged);
+    if (!check.valid) {
+      const err = new Error(check.error);
+      err.statusCode = check.status || 400;
+      throw err;
+    }
+    nextBlocks = normalizeBlockStream(merged);
+    nextQuestions = reconcileQuestions(nextBlocks, existingQuestions);
+    nextTitle = input.title ? String(input.title).trim().slice(0, 300) : extractFormTitle(nextBlocks);
+    blocksChanged = true;
+  } else if (typeof input?.title === 'string' && input.title.trim()) {
+    nextTitle = input.title.trim().slice(0, 300);
+    nextBlocks = existingBlocks.map((b, idx) =>
+      idx === 0 && b.type === 'FORM_TITLE'
+        ? { ...b, payload: { ...(b.payload || {}), text: nextTitle } }
+        : b
+    );
+    blocksChanged = true;
+  }
+
+  const serializedBlocks = JSON.stringify(nextBlocks);
+  const serializedQuestions = JSON.stringify(nextQuestions);
+  if (serializedBlocks.length > 250_000 || serializedQuestions.length > 100_000) {
+    const err = new Error('Form schema exceeds maximum allowed size.');
+    err.statusCode = 413;
+    throw err;
+  }
+
+  const now = new Date().toISOString();
+  const patch = {
+    title: nextTitle,
+    updatedAt: now,
+  };
+  if (blocksChanged) {
+    patch.draftBlocksJson = serializedBlocks;
+    patch.questionsJson = serializedQuestions;
+    patch.hasDraftBlocks = serializedBlocks !== (existing.publishedBlocksJson || '[]');
+  }
+  if (typeof input?.isClosed === 'boolean') {
+    patch.isClosed = input.isClosed;
+  }
+
+  await formRef.update(patch);
+  return summarizeFormForAi({ ...existing, ...patch }, { origin, includeBlocks: false });
+}
+
+async function aiPublishForm(ownerId, formId, origin) {
+  const formRef = adminDb.collection('forms').doc(String(formId || ''));
+  const snap = await formRef.get();
+  if (!snap.exists) {
+    const err = new Error('Form not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const existing = { id: snap.id, ...snap.data() };
+  if (existing.ownerId !== ownerId) {
+    const err = new Error('Forbidden: you do not own this form.');
+    err.statusCode = 403;
+    throw err;
+  }
+  const draftBlocks = safeJsonParse(existing.draftBlocksJson, []);
+  const check = validateBlockStream(draftBlocks);
+  if (!check.valid) {
+    const err = new Error(check.error);
+    err.statusCode = check.status || 400;
+    throw err;
+  }
+  const isFirstPublish = !existing.publishedAt && existing.status !== 'PUBLISHED';
+  const normalized = normalizeBlockStream(draftBlocks);
+  const existingQuestions = safeJsonParse(existing.questionsJson, []);
+  const reconciled = reconcileQuestions(normalized, existingQuestions);
+  const title = extractFormTitle(normalized);
+  const serializedBlocks = JSON.stringify(normalized);
+  const serializedQuestions = JSON.stringify(reconciled);
+  const now = new Date().toISOString();
+
+  const patch = {
+    title,
+    status: 'PUBLISHED',
+    hasDraftBlocks: false,
+    draftBlocksJson: serializedBlocks,
+    publishedBlocksJson: serializedBlocks,
+    questionsJson: serializedQuestions,
+    publishedAt: existing.publishedAt || now,
+    updatedAt: now,
+  };
+  await formRef.update(patch);
+
+  await STATS_DOC_REF.set(
+    {
+      ...(isFirstPublish ? { totalPublishedEver: FieldValue.increment(1) } : {}),
+      totalPublishActions: FieldValue.increment(1),
+      lastPublishedAt: now,
+      updatedAt: now,
+    },
+    { merge: true }
+  ).catch(() => {});
+  publicStatsCache.expiresAt = 0;
+
+  return summarizeFormForAi({ ...existing, ...patch }, { origin, includeBlocks: false });
+}
+
+async function aiListSubmissions(ownerId, formId, limitCount = 25) {
+  const formSnap = await adminDb.collection('forms').doc(String(formId || '')).get();
+  if (!formSnap.exists) {
+    const err = new Error('Form not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (formSnap.data().ownerId !== ownerId) {
+    const err = new Error('Forbidden: you do not own this form.');
+    err.statusCode = 403;
+    throw err;
+  }
+  const capped = Math.min(100, Math.max(1, Number(limitCount) || 25));
+  const snap = await adminDb
+    .collection('submissions')
+    .where('ownerId', '==', ownerId)
+    .where('formId', '==', formId)
+    .get();
+
+  const rows = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))
+    .slice(0, capped)
+    .map((sub) => {
+      const parsed = safeJsonParse(sub.responsesJson, []);
+      const isEncrypted = Boolean(
+        parsed && !Array.isArray(parsed) && (parsed.version === 'E2EE_V1' || parsed.version === 'E2EE_V2')
+      );
+      return {
+        id: sub.id,
+        formId: sub.formId,
+        workflowStatus: sub.workflowStatus || 'Submitted',
+        submittedAt: sub.submittedAt || '',
+        encrypted: isEncrypted,
+        responses: isEncrypted ? null : Array.isArray(parsed) ? parsed : [],
+        calculatedFields: isEncrypted ? null : safeJsonParse(sub.calculatedFieldsJson, {}),
+      };
+    });
+
+  return { formId, count: rows.length, submissions: rows };
+}
+
+// REST v1 endpoints
+app.get('/api/ai/v1/forms', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  try {
+    const forms = await aiListForms(req.user.uid, resolveRequestBaseUrl(req));
+    return res.json({ forms });
+  } catch (err) {
+    console.error('AI list forms error:', err);
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to list forms.' });
+  }
+});
+
+app.post('/api/ai/v1/forms', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  try {
+    const form = await aiCreateForm(req.user.uid, req.body, resolveRequestBaseUrl(req));
+    return res.status(201).json(form);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message || 'Invalid form specification.' });
+  }
+});
+
+app.get('/api/ai/v1/forms/:formId', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  try {
+    const includeBlocks = req.query.includeBlocks === 'true' || req.query.includeBlocks === '1';
+    const form = await aiGetForm(req.user.uid, req.params.formId, resolveRequestBaseUrl(req), includeBlocks);
+    return res.json(form);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to fetch form.' });
+  }
+});
+
+app.patch('/api/ai/v1/forms/:formId', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  try {
+    const form = await aiUpdateForm(req.user.uid, req.params.formId, req.body, resolveRequestBaseUrl(req));
+    return res.json(form);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message || 'Failed to update form.' });
+  }
+});
+
+app.post('/api/ai/v1/forms/:formId/validate', requireAuthOrAiToken, aiApiRateLimit, (req, res) => {
+  try {
+    const compiled = validateAndNormalizeAiFormInput(req.body || {}, []);
+    return res.json({
+      valid: true,
+      title: compiled.title,
+      blockCount: compiled.blocks.length,
+      questions: compiled.questions,
+    });
+  } catch (err) {
+    return res.status(400).json({ valid: false, error: err.message || 'Invalid form specification.' });
+  }
+});
+
+app.post('/api/ai/v1/forms/:formId/publish', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  try {
+    const form = await aiPublishForm(req.user.uid, req.params.formId, resolveRequestBaseUrl(req));
+    return res.json(form);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to publish form.' });
+  }
+});
+
+app.get('/api/ai/v1/forms/:formId/submissions', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  try {
+    const data = await aiListSubmissions(req.user.uid, req.params.formId, req.query.limit);
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to list submissions.' });
+  }
+});
+
+// Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint
+app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+  const origin = resolveRequestBaseUrl(req);
+  const rpc = req.body;
+  if (!rpc || typeof rpc !== 'object' || rpc.jsonrpc !== '2.0' || !rpc.method) {
+    return res.status(400).json({
+      jsonrpc: '2.0',
+      id: rpc?.id ?? null,
+      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' },
+    });
+  }
+
+  const { id, method, params = {} } = rpc;
+  const reply = (result) => res.json({ jsonrpc: '2.0', id, result });
+  const replyError = (code, message) => res.json({ jsonrpc: '2.0', id, error: { code, message } });
+
+  try {
+    if (method === 'initialize') {
+      return reply({
+        protocolVersion: '2025-03-26',
+        capabilities: {
+          tools: { listChanged: false },
+          prompts: { listChanged: false },
+        },
+        serverInfo: {
+          name: 'isiform-mcp',
+          version: AI_PLUGIN_VERSION,
+        },
+      });
+    }
+
+    if (method === 'notifications/initialized') {
+      return res.status(204).end();
+    }
+
+    if (method === 'ping') {
+      return reply({});
+    }
+
+    if (method === 'tools/list') {
+      return reply({ tools: [...MCP_TOOLS] });
+    }
+
+    if (method === 'prompts/list') {
+      return reply({ prompts: [...MCP_PROMPTS] });
+    }
+
+    if (method === 'prompts/get') {
+      if (params.name !== 'design_form') {
+        return replyError(-32602, `Unknown prompt: ${params.name}`);
+      }
+      const goal = String(params.arguments?.goal || 'a clean, high-converting form');
+      return reply({
+        description: 'Helpful isiform form designer prompt',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `You are an expert form designer connected to isiform. Help me design, validate, and create ${goal}. First call isiform_get_catalog if you need field types, propose a concise structure, create it with isiform_create_form, and share the live link once published.`,
+            },
+          },
+        ],
+      });
+    }
+
+    if (method === 'tools/call') {
+      const toolName = params.name;
+      const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+      let payload;
+
+      switch (toolName) {
+        case 'isiform_get_catalog':
+          payload = getAiCatalog();
+          break;
+        case 'isiform_list_forms':
+          payload = { forms: await aiListForms(req.user.uid, origin) };
+          break;
+        case 'isiform_get_form':
+          payload = await aiGetForm(req.user.uid, args.formId, origin, Boolean(args.includeBlocks));
+          break;
+        case 'isiform_create_form':
+          payload = await aiCreateForm(req.user.uid, args, origin);
+          break;
+        case 'isiform_update_form':
+          payload = await aiUpdateForm(req.user.uid, args.formId, args, origin);
+          break;
+        case 'isiform_validate_form': {
+          const compiled = validateAndNormalizeAiFormInput(args, []);
+          payload = {
+            valid: true,
+            title: compiled.title,
+            blockCount: compiled.blocks.length,
+            questions: compiled.questions,
+          };
+          break;
+        }
+        case 'isiform_publish_form':
+          payload = await aiPublishForm(req.user.uid, args.formId, origin);
+          break;
+        case 'isiform_list_submissions':
+          payload = await aiListSubmissions(req.user.uid, args.formId, args.limit);
+          break;
+        default:
+          return replyError(-32601, `Unknown tool: ${toolName}`);
+      }
+
+      return reply({
+        content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+        isError: false,
+      });
+    }
+
+    return replyError(-32601, `Method not found: ${method}`);
+  } catch (err) {
+    if (method === 'tools/call') {
+      return reply({
+        content: [{ type: 'text', text: JSON.stringify({ error: err.message || 'Tool execution failed.' }) }],
+        isError: true,
+      });
+    }
+    return replyError(-32000, err.message || 'Internal server error.');
   }
 });
 
