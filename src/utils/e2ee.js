@@ -1,4 +1,4 @@
-// Client-side End-to-End Encryption (FormSG Storage Mode equivalent)
+// Client-side End-to-End Encryption (Zero-Knowledge Storage Mode)
 // Uses Web Crypto ECDH (P-256) + HKDF/SHA-256 + AES-256-GCM so private keys never leave the author's browser.
 
 function bytesToBase64(bytes) {

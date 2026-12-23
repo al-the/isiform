@@ -91,6 +91,29 @@ function AutoGrow({ value, onChange, onKeyDown, className, placeholder, ...rest 
   );
 }
 
+function getUnitSummaryLabel(unit) {
+  const title = unit.titleBlock?.payload?.text?.trim();
+  if (title) return title;
+  const b0 = unit.blocks?.[0];
+  const txt = b0?.payload?.text?.trim();
+  if (txt) return txt;
+  const labels = {
+    FORM_TITLE: 'Form title',
+    PAGE_BREAK: b0?.payload?.isThankYouPage ? 'Thank you page' : 'Page break',
+    IMAGE: b0?.payload?.caption?.trim() || 'Image',
+    EMBED: 'Embed',
+    EMBED_VIDEO: 'Video embed',
+    EMBED_AUDIO: 'Audio embed',
+    DIVIDER: 'Divider',
+    CONDITIONAL_LOGIC: 'Conditional logic',
+    CALCULATED_FIELDS: 'Calculated fields',
+    HIDDEN_FIELDS: 'Hidden fields',
+    REPEATABLE_TABLE: 'Repeatable table',
+    YES_NO: 'Yes / No',
+  };
+  return labels[unit.widgetType] || String(unit.widgetType || 'Block').replaceAll('_', ' ').toLowerCase();
+}
+
 export default function BlockStreamEditor({
   blocks,
   formStatusLabel = 'Draft',
@@ -105,11 +128,23 @@ export default function BlockStreamEditor({
   const [activeMobileUnitId, setActiveMobileUnitId] = useState(null);
   const [expandedSystemIds, setExpandedSystemIds] = useState(() => new Set());
   const [bottomComposer, setBottomComposer] = useState('');
+  const [dragState, setDragState] = useState(null);
+  const [recentlyMovedUnitId, setRecentlyMovedUnitId] = useState(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+
   const slashInputRef = useRef(null);
+  const unitElMapRef = useRef(new Map());
+  const dragPendingRef = useRef(null);
+  const suppressMenuClickRef = useRef(false);
+  const moveFlashTimerRef = useRef(null);
+  const unitsRef = useRef([]);
+  const relocateUnitRef = useRef(null);
 
   const units = useMemo(() => buildWidgetUnits(blocks), [blocks]);
   const rows = useMemo(() => layoutUnitsIntoRows(units), [units]);
   const refFields = useMemo(() => listReferenceableFields(blocks), [blocks]);
+
+  unitsRef.current = units;
 
   const unitIndexMap = useMemo(() => {
     const m = new Map();
@@ -138,6 +173,129 @@ export default function BlockStreamEditor({
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  useEffect(() => {
+    const computeDropTarget = (draggedUnitId, clientX, clientY) => {
+      const currentUnits = unitsRef.current;
+      let bestUnitId = null;
+      let bestPlacement = 'after';
+      let bestScore = Infinity;
+
+      for (let i = 0; i < currentUnits.length; i += 1) {
+        const u = currentUnits[i];
+        if (u.unitId === draggedUnitId) continue;
+        const el = unitElMapRef.current.get(u.unitId);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const midY = (rect.top + rect.bottom) / 2;
+        const vertDist =
+          clientY >= rect.top && clientY <= rect.bottom
+            ? Math.abs(clientY - midY) * 0.25
+            : Math.min(Math.abs(clientY - rect.top), Math.abs(clientY - rect.bottom)) + 40;
+        const horizPenalty =
+          clientX >= rect.left && clientX <= rect.right
+            ? 0
+            : Math.min(Math.abs(clientX - rect.left), Math.abs(clientX - rect.right)) * 0.35;
+        const score = vertDist + horizPenalty;
+        if (score < bestScore) {
+          bestScore = score;
+          bestUnitId = u.unitId;
+          bestPlacement = clientY < midY ? 'before' : 'after';
+        }
+      }
+      return { targetUnitId: bestUnitId, placement: bestPlacement };
+    };
+
+    const onPointerMove = (e) => {
+      const pending = dragPendingRef.current;
+      if (!pending || e.pointerId !== pending.pointerId) return;
+
+      const dist = Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY);
+      const threshold = pending.isTouchHandle ? 4 : 6;
+      if (!pending.started) {
+        if (dist < threshold) return;
+        pending.started = true;
+        suppressMenuClickRef.current = true;
+        setContextUnitId(null);
+        setSlashState(null);
+        setMentionState(null);
+        document.body.classList.add('isiform-reordering');
+      }
+
+      if (e.cancelable) e.preventDefault();
+
+      // Gentle edge auto-scrolling when dragging near top or bottom of viewport
+      if (e.clientY < 76) {
+        window.scrollBy(0, -10);
+      } else if (e.clientY > window.innerHeight - 96) {
+        window.scrollBy(0, 10);
+      }
+
+      const { targetUnitId, placement } = computeDropTarget(
+        pending.unitId,
+        e.clientX,
+        e.clientY
+      );
+      pending.targetUnitId = targetUnitId;
+      pending.placement = placement;
+
+      setDragState({
+        unitId: pending.unitId,
+        label: pending.label,
+        pointerX: e.clientX,
+        pointerY: e.clientY,
+        targetUnitId,
+        placement,
+      });
+    };
+
+    const finishDrag = (e, cancelled) => {
+      const pending = dragPendingRef.current;
+      if (!pending || (e && e.pointerId !== undefined && e.pointerId !== pending.pointerId)) {
+        return;
+      }
+      dragPendingRef.current = null;
+      document.body.classList.remove('isiform-reordering');
+      setDragState(null);
+
+      if (pending.started) {
+        if (!cancelled && pending.targetUnitId && pending.targetUnitId !== pending.unitId) {
+          const currentUnits = unitsRef.current;
+          const fromIdx = currentUnits.findIndex((u) => u.unitId === pending.unitId);
+          const targetIdx = currentUnits.findIndex((u) => u.unitId === pending.targetUnitId);
+          if (fromIdx !== -1 && targetIdx !== -1) {
+            const desiredSlot = pending.placement === 'before' ? targetIdx : targetIdx + 1;
+            const destIdx = desiredSlot > fromIdx ? desiredSlot - 1 : desiredSlot;
+            if (destIdx !== fromIdx) {
+              relocateUnitRef.current?.(fromIdx, destIdx);
+            }
+          }
+        }
+        window.setTimeout(() => {
+          suppressMenuClickRef.current = false;
+        }, 0);
+      }
+    };
+
+    const onPointerUp = (e) => finishDrag(e, false);
+    const onPointerCancel = (e) => finishDrag(e, true);
+
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    return () => {
+      document.body.classList.remove('isiform-reordering');
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (moveFlashTimerRef.current) clearTimeout(moveFlashTimerRef.current);
+    };
   }, []);
 
   const filteredCatalog = useMemo(() => {
@@ -223,7 +381,14 @@ export default function BlockStreamEditor({
       if (idx !== -1) next.splice(idx, 1, ...instantiated);
       else next.push(...instantiated);
     } else {
-      const pos = Math.min(next.length, Math.max(0, slashState.insertAfterIndex + 1));
+      let pos = Math.min(next.length, Math.max(0, slashState.insertAfterIndex + 1));
+      const anchor = next[slashState.insertAfterIndex];
+      const anchorColList = anchor?.payload?.columnListUuid;
+      if (anchorColList) {
+        while (pos < next.length && next[pos]?.payload?.columnListUuid === anchorColList) {
+          pos += 1;
+        }
+      }
       next.splice(pos, 0, ...instantiated);
     }
     // Auto-expand newly inserted logic/calc/hidden blocks so author can configure immediately
@@ -299,38 +464,202 @@ export default function BlockStreamEditor({
 
   const duplicateUnit = (unit) => {
     const newGroupUuid = createUuid();
+    const stripColumnMeta = (payload = {}) => {
+      const cleaned = { ...payload };
+      delete cleaned.columnListUuid;
+      delete cleaned.columnUuid;
+      delete cleaned.columnRatio;
+      return cleaned;
+    };
     const clones = [];
     if (unit.titleBlock) {
       clones.push(
         createBlock('TITLE', unit.titleBlock.groupType, {
-          ...unit.titleBlock.payload,
+          ...stripColumnMeta(unit.titleBlock.payload),
           text: `${unit.titleBlock.payload?.text || 'Question'} (copy)`,
         })
       );
     }
     unit.blocks.forEach((b) => {
-      clones.push(createBlock(b.type, b.groupType, { ...b.payload }, { groupUuid: newGroupUuid }));
+      const nextPayload = stripColumnMeta(b.payload);
+      if ((b.type === 'HIDDEN_FIELDS' || b.type === 'CALCULATED_FIELDS') && Array.isArray(nextPayload.fields)) {
+        nextPayload.fields = nextPayload.fields.map((f) => ({ ...f, uuid: createUuid() }));
+      }
+      if (b.type === 'CONDITIONAL_LOGIC') {
+        if (Array.isArray(nextPayload.conditions)) {
+          nextPayload.conditions = nextPayload.conditions.map((c) => ({ ...c, id: createUuid() }));
+        }
+        if (Array.isArray(nextPayload.actions)) {
+          nextPayload.actions = nextPayload.actions.map((a) => ({ ...a, id: createUuid() }));
+        }
+      }
+      clones.push(createBlock(b.type, b.groupType, nextPayload, { groupUuid: newGroupUuid }));
     });
-    const pos = lastBlockIndexOfUnit(unit) + 1;
+    let pos = lastBlockIndexOfUnit(unit) + 1;
+    if (unit.columnListUuid) {
+      while (pos < blocks.length && blocks[pos]?.payload?.columnListUuid === unit.columnListUuid) {
+        pos += 1;
+      }
+    }
     const next = [...blocks];
     next.splice(pos, 0, ...clones);
     commitBlocks(next);
     setContextUnitId(null);
   };
 
-  const moveUnit = (unitIndex, dir) => {
-    const targetIdx = unitIndex + dir;
-    if (targetIdx < 0 || targetIdx >= units.length) return;
+  const stripColumnPayload = (block) => {
+    if (!block?.payload?.columnListUuid && !block?.payload?.columnUuid) return block;
+    const cleaned = { ...block.payload };
+    delete cleaned.columnListUuid;
+    delete cleaned.columnUuid;
+    delete cleaned.columnRatio;
+    return { ...block, payload: cleaned };
+  };
+
+  const relocateUnit = (fromIndex, targetIdx, options = {}) => {
+    const clampedTarget = Math.max(0, Math.min(units.length - 1, targetIdx));
+    if (fromIndex < 0 || fromIndex >= units.length || fromIndex === clampedTarget) return;
+
     const copy = [...units];
-    const [moved] = copy.splice(unitIndex, 1);
-    copy.splice(targetIdx, 0, moved);
+    const [moved] = copy.splice(fromIndex, 1);
+
+    // Avoid splitting another intact multi-column row if inserting between its columns
+    let finalTarget = clampedTarget;
+    const prevU = copy[finalTarget - 1];
+    const nextU = copy[finalTarget];
+    if (
+      prevU?.columnListUuid &&
+      nextU?.columnListUuid &&
+      prevU.columnListUuid === nextU.columnListUuid &&
+      prevU.columnListUuid !== moved.columnListUuid
+    ) {
+      finalTarget = finalTarget > fromIndex ? finalTarget + 1 : finalTarget - 1;
+      finalTarget = Math.max(0, Math.min(copy.length, finalTarget));
+    }
+
+    // Check whether this is a side-by-side swap inside the same 2-column row
+    const sameColNeighbor =
+      moved.columnListUuid &&
+      ((copy[finalTarget - 1]?.columnListUuid === moved.columnListUuid) ||
+        (copy[finalTarget]?.columnListUuid === moved.columnListUuid));
+
+    const movedColList = moved.columnListUuid;
+    const movedForInsert =
+      movedColList && !sameColNeighbor
+        ? {
+            ...moved,
+            columnListUuid: null,
+            columnUuid: null,
+            titleBlock: moved.titleBlock ? stripColumnPayload(moved.titleBlock) : null,
+            blocks: moved.blocks.map(stripColumnPayload),
+          }
+        : moved;
+
+    copy.splice(finalTarget, 0, movedForInsert);
+
+    // If removing moved from a column row left a single orphan column, make that orphan full width
+    const remainingColCounts = new Map();
+    copy.forEach((u) => {
+      if (u.columnListUuid) {
+        remainingColCounts.set(u.columnListUuid, (remainingColCounts.get(u.columnListUuid) || 0) + 1);
+      }
+    });
+
     const flat = [];
     copy.forEach((u) => {
-      if (u.titleBlock) flat.push(u.titleBlock);
-      flat.push(...u.blocks);
+      const shouldCleanOrphan = u.columnListUuid && remainingColCounts.get(u.columnListUuid) <= 1;
+      if (u.titleBlock) {
+        flat.push(shouldCleanOrphan ? stripColumnPayload(u.titleBlock) : u.titleBlock);
+      }
+      u.blocks.forEach((b) => {
+        flat.push(shouldCleanOrphan ? stripColumnPayload(b) : b);
+      });
     });
+
     commitBlocks(flat);
     setContextUnitId(null);
+    setActiveMobileUnitId(moved.unitId);
+
+    setRecentlyMovedUnitId(moved.unitId);
+    if (moveFlashTimerRef.current) clearTimeout(moveFlashTimerRef.current);
+    moveFlashTimerRef.current = setTimeout(() => setRecentlyMovedUnitId(null), 520);
+
+    setLiveAnnouncement(
+      `Moved ${getUnitSummaryLabel(moved)} to position ${finalTarget + 1} of ${copy.length}.`
+    );
+
+    requestAnimationFrame(() => {
+      const el = unitElMapRef.current.get(moved.unitId);
+      if (el) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (options.focusMode === 'grip') {
+          const grip = el.querySelector(options.gripSelector || '.drag-handle');
+          grip?.focus({ preventScroll: true });
+        } else if (options.focusMode === 'keep' && options.activeEl?.isConnected) {
+          options.activeEl.focus({ preventScroll: true });
+        }
+      }
+    });
+  };
+
+  relocateUnitRef.current = relocateUnit;
+
+  const moveUnit = (unitIndex, dir, options) => {
+    relocateUnit(unitIndex, unitIndex + dir, options);
+  };
+
+  const startDragPointer = (e, unit, isTouchHandle = false) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    dragPendingRef.current = {
+      unitId: unit.unitId,
+      label: getUnitSummaryLabel(unit),
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      started: false,
+      isTouchHandle,
+      targetUnitId: null,
+      placement: 'after',
+    };
+  };
+
+  const handleGripKeyDown = (e, unit, unitIndex, gripSelector = '.drag-handle') => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      moveUnit(unitIndex, -1, { focusMode: 'grip', gripSelector });
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      moveUnit(unitIndex, 1, { focusMode: 'grip', gripSelector });
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      e.stopPropagation();
+      relocateUnit(unitIndex, 0, { focusMode: 'grip', gripSelector });
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      relocateUnit(unitIndex, units.length - 1, { focusMode: 'grip', gripSelector });
+    }
+  };
+
+  const handleUnitKeyDown = (e, unit, unitIndex) => {
+    const isMoveUp =
+      e.key === 'ArrowUp' &&
+      (e.altKey || ((e.metaKey || e.ctrlKey) && e.shiftKey));
+    const isMoveDown =
+      e.key === 'ArrowDown' &&
+      (e.altKey || ((e.metaKey || e.ctrlKey) && e.shiftKey));
+    if (isMoveUp) {
+      e.preventDefault();
+      e.stopPropagation();
+      moveUnit(unitIndex, -1, { focusMode: 'keep', activeEl: document.activeElement });
+    } else if (isMoveDown) {
+      e.preventDefault();
+      e.stopPropagation();
+      moveUnit(unitIndex, 1, { focusMode: 'keep', activeEl: document.activeElement });
+    }
   };
 
   const pairSideBySide = (unitIndex, leftRatio = 50) => {
@@ -392,7 +721,12 @@ export default function BlockStreamEditor({
   };
 
   const insertLogicBelowUnit = (unit) => {
-    const pos = lastBlockIndexOfUnit(unit) + 1;
+    let pos = lastBlockIndexOfUnit(unit) + 1;
+    if (unit.columnListUuid) {
+      while (pos < blocks.length && blocks[pos]?.payload?.columnListUuid === unit.columnListUuid) {
+        pos += 1;
+      }
+    }
     const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
       logicalOperator: 'AND',
       conditions: [
@@ -439,15 +773,29 @@ export default function BlockStreamEditor({
     const b0 = unit.blocks[0];
 
     const isMobileActive = activeMobileUnitId === unit.unitId || isMenuOpen;
+    const isDraggingThis = dragState?.unitId === unit.unitId;
+    const isDropBefore =
+      dragState?.targetUnitId === unit.unitId && dragState?.placement === 'before';
+    const isDropAfter =
+      dragState?.targetUnitId === unit.unitId && dragState?.placement === 'after';
+    const isJustMoved = recentlyMovedUnitId === unit.unitId;
 
     return (
       <div
         key={unit.unitId}
+        ref={(node) => {
+          if (node) unitElMapRef.current.set(unit.unitId, node);
+          else unitElMapRef.current.delete(unit.unitId);
+        }}
+        data-unit-id={unit.unitId}
         className={`unit-block ${isHidden ? 'is-hidden-default' : ''} ${
           isMobileActive ? 'is-mobile-active' : ''
-        }`}
+        } ${isDraggingThis ? 'is-dragging' : ''} ${isDropBefore ? 'drop-before' : ''} ${
+          isDropAfter ? 'drop-after' : ''
+        } ${isJustMoved ? 'is-just-moved' : ''}`}
         onFocus={() => setActiveMobileUnitId(unit.unitId)}
         onClick={() => setActiveMobileUnitId(unit.unitId)}
+        onKeyDown={(e) => handleUnitKeyDown(e, unit, unitIndex)}
       >
         {/* Desktop Whisper-Light Left Gutter */}
         <div className={`unit-gutter ${isMenuOpen ? 'is-open' : ''}`}>
@@ -455,6 +803,7 @@ export default function BlockStreamEditor({
             type="button"
             className="gutter-icon slash-open-trigger"
             title="Add block below (/)"
+            aria-label="Add block below"
             onClick={(e) => openSlashMenuAt(e.currentTarget, lastIdx)}
           >
             <Plus size={14} />
@@ -463,15 +812,25 @@ export default function BlockStreamEditor({
             type="button"
             className="gutter-icon danger"
             title="Click to delete the question group / Alt-click to delete this block"
+            aria-label="Delete block"
             onClick={(e) => handleDeleteUnit(e, unit)}
           >
             <Trash2 size={13} />
           </button>
           <button
             type="button"
-            className="gutter-icon gutter-menu-trigger"
-            title="Block settings"
-            onClick={() => setContextUnitId(isMenuOpen ? null : unit.unitId)}
+            className="gutter-icon gutter-menu-trigger drag-handle"
+            title="Drag to move · Click for options · ↑/↓ keys to reorder"
+            aria-label={`Reorder or open options for ${getUnitSummaryLabel(unit)}. Press Up or Down arrow to move.`}
+            onPointerDown={(e) => startDragPointer(e, unit, false)}
+            onKeyDown={(e) => handleGripKeyDown(e, unit, unitIndex, '.drag-handle')}
+            onClick={() => {
+              if (suppressMenuClickRef.current) {
+                suppressMenuClickRef.current = false;
+                return;
+              }
+              setContextUnitId(isMenuOpen ? null : unit.unitId);
+            }}
           >
             <GripVertical size={14} />
           </button>
@@ -556,6 +915,7 @@ export default function BlockStreamEditor({
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <ArrowUp size={13} /> Move up
               </span>
+              <span className="kbd-shortcut">Alt ↑</span>
             </button>
 
             <button
@@ -567,14 +927,15 @@ export default function BlockStreamEditor({
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <ArrowDown size={13} /> Move down
               </span>
+              <span className="kbd-shortcut">Alt ↓</span>
             </button>
           </div>
         )}
 
-        {/* 1. PAGE_BREAK -> Tally minimalist hairline divider with centered pill */}
+        {/* 1. PAGE_BREAK -> Minimalist hairline divider with centered chip */}
         {unit.kind === 'PAGE_BREAK' && b0 && (
           <div>
-            <div className="tally-page-break">
+            <div className="doc-page-break">
               <button
                 type="button"
                 className="page-break-pill"
@@ -688,8 +1049,46 @@ export default function BlockStreamEditor({
           if (b0.type === 'DIVIDER') {
             return <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '8px 0' }} />;
           }
+          if (b0.type === 'IMAGE') {
+            return (
+              <div className="editor-image-block">
+                {b0.payload?.url && (
+                  <figure className="embedded-figure">
+                    <img
+                      src={b0.payload.url}
+                      alt={b0.payload.alt || 'Embedded image'}
+                      referrerPolicy="no-referrer"
+                      className="editor-image-preview"
+                    />
+                    {b0.payload?.caption && (
+                      <figcaption className="embedded-figcaption">{b0.payload.caption}</figcaption>
+                    )}
+                  </figure>
+                )}
+                <div className="editor-image-controls">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 240px' }}>
+                    <Link2 size={14} color="var(--fg-muted)" style={{ flexShrink: 0 }} />
+                    <input
+                      type="url"
+                      className="doc-field-box"
+                      placeholder="Paste image URL or /images/..."
+                      value={b0.payload?.url ?? ''}
+                      onChange={(e) => updateBlockPayload(b0.uuid, { url: e.target.value })}
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    className="doc-field-box"
+                    style={{ flex: '1 1 200px' }}
+                    placeholder="Caption (optional)"
+                    value={b0.payload?.caption ?? ''}
+                    onChange={(e) => updateBlockPayload(b0.uuid, { caption: e.target.value })}
+                  />
+                </div>
+              </div>
+            );
+          }
           if (
-            b0.type === 'IMAGE' ||
             b0.type === 'EMBED' ||
             b0.type === 'EMBED_VIDEO' ||
             b0.type === 'EMBED_AUDIO'
@@ -699,7 +1098,7 @@ export default function BlockStreamEditor({
                 <Link2 size={14} color="var(--fg-muted)" />
                 <input
                   type="url"
-                  className="tally-field-box"
+                  className="doc-field-box"
                   placeholder={`Paste ${b0.type.toLowerCase().replace('embed_', '')} URL...`}
                   value={b0.payload?.url ?? ''}
                   onChange={(e) => updateBlockPayload(b0.uuid, { url: e.target.value })}
@@ -939,7 +1338,7 @@ export default function BlockStreamEditor({
                 </div>
               )}
 
-              {/* Single-line inputs look 1:1 like Tally's crisp clean input boxes */}
+              {/* Single-line inputs */}
               {(wt === 'INPUT_TEXT' ||
                 wt === 'INPUT_EMAIL' ||
                 wt === 'INPUT_NUMBER' ||
@@ -952,7 +1351,7 @@ export default function BlockStreamEditor({
                 <input
                   type="text"
                   aria-label="Edit input placeholder"
-                  className="tally-field-box"
+                  className="doc-field-box"
                   value={b0.payload?.placeholder ?? ''}
                   placeholder={
                     wt === 'INPUT_DATE'
@@ -973,14 +1372,14 @@ export default function BlockStreamEditor({
                 <textarea
                   rows={3}
                   aria-label="Edit long answer placeholder"
-                  className="tally-textarea"
+                  className="doc-textarea"
                   value={b0.payload?.placeholder ?? ''}
                   placeholder="Placeholder text (optional)"
                   onChange={(e) => updateBlockPayload(b0.uuid, { placeholder: e.target.value })}
                 />
               )}
 
-              {/* FormSG Yes / No Toggle */}
+              {/* Yes / No Toggle */}
               {wt === 'YES_NO' && (
                 <div className="yesno-group">
                   <span className="yesno-btn" style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -992,7 +1391,7 @@ export default function BlockStreamEditor({
                 </div>
               )}
 
-              {/* FormSG Repeatable Table */}
+              {/* Repeatable Table */}
               {wt === 'REPEATABLE_TABLE' && (() => {
                 const cols = Array.isArray(b0.payload?.columns) ? b0.payload.columns : [];
                 return (
@@ -1087,15 +1486,15 @@ export default function BlockStreamEditor({
 
               {/* Sibling Option Lists (Multiple choice, Checkboxes, Dropdown, Multi-select, Ranking) */}
               {OPTION_BLOCK_TYPES.has(wt) && (
-                <div className="tally-options-list">
+                <div className="doc-options-list">
                   {unit.blocks.map((opt, oIdx) => (
-                    <div key={opt.uuid} className="tally-option-item">
+                    <div key={opt.uuid} className="doc-option-item">
                       {wt === 'MULTIPLE_CHOICE_OPTION' ? (
-                        <span className="tally-radio-dot" />
+                        <span className="doc-radio-dot" />
                       ) : wt === 'RANKING_OPTION' || wt === 'DROPDOWN_OPTION' ? (
-                        <span className="tally-rank-num">{oIdx + 1}</span>
+                        <span className="doc-rank-num">{oIdx + 1}</span>
                       ) : (
-                        <span className="tally-checkbox-sq" />
+                        <span className="doc-checkbox-sq" />
                       )}
                       <input
                         type="text"
@@ -1172,7 +1571,7 @@ export default function BlockStreamEditor({
               {wt === 'SIGNATURE' && (
                 <input
                   type="text"
-                  className="tally-field-box"
+                  className="doc-field-box"
                   value={b0.payload?.placeholder ?? ''}
                   placeholder="Type full name to sign"
                   onChange={(e) => updateBlockPayload(b0.uuid, { placeholder: e.target.value })}
@@ -1261,7 +1660,7 @@ export default function BlockStreamEditor({
                             </td>
                             {mCols.map((c) => (
                               <td key={c.uuid} style={{ textAlign: 'center' }}>
-                                <span className="tally-radio-dot" style={{ display: 'inline-block' }} />
+                                <span className="doc-radio-dot" style={{ display: 'inline-block' }} />
                               </td>
                             ))}
                           </tr>
@@ -1278,37 +1677,77 @@ export default function BlockStreamEditor({
         {/* Mobile Touch Action Strip (Visible <= 768px when block is focused/tapped) */}
         {isMobileActive && (
           <div className="mobile-unit-bar">
-            <button
-              type="button"
-              className="mobile-unit-btn slash-open-trigger"
-              onClick={(e) => {
-                e.stopPropagation();
-                openSlashMenuAt(e.currentTarget, lastIdx);
-              }}
-            >
-              <Plus size={14} /> Add
-            </button>
-            <button
-              type="button"
-              className="mobile-unit-btn gutter-menu-trigger"
-              onClick={(e) => {
-                e.stopPropagation();
-                setContextUnitId(isMenuOpen ? null : unit.unitId);
-              }}
-            >
-              <GripVertical size={14} /> Options
-            </button>
-            <button
-              type="button"
-              className="mobile-unit-btn danger"
-              aria-label="Delete block"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleDeleteUnit(e, unit);
-              }}
-            >
-              <Trash2 size={14} />
-            </button>
+            <div className="mobile-unit-group">
+              <button
+                type="button"
+                className="mobile-unit-btn drag-handle-touch"
+                aria-label={`Drag to move ${getUnitSummaryLabel(unit)}`}
+                title="Drag to relocate"
+                onPointerDown={(e) => startDragPointer(e, unit, true)}
+                onKeyDown={(e) => handleGripKeyDown(e, unit, unitIndex, '.drag-handle-touch')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <GripVertical size={15} />
+              </button>
+              <button
+                type="button"
+                className="mobile-unit-btn"
+                aria-label="Move block up"
+                disabled={unitIndex === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  moveUnit(unitIndex, -1);
+                }}
+              >
+                <ArrowUp size={15} />
+              </button>
+              <button
+                type="button"
+                className="mobile-unit-btn"
+                aria-label="Move block down"
+                disabled={unitIndex >= units.length - 1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  moveUnit(unitIndex, 1);
+                }}
+              >
+                <ArrowDown size={15} />
+              </button>
+            </div>
+
+            <div className="mobile-unit-group">
+              <button
+                type="button"
+                className="mobile-unit-btn slash-open-trigger"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openSlashMenuAt(e.currentTarget, lastIdx);
+                }}
+              >
+                <Plus size={14} /> Add
+              </button>
+              <button
+                type="button"
+                className="mobile-unit-btn gutter-menu-trigger"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setContextUnitId(isMenuOpen ? null : unit.unitId);
+                }}
+              >
+                Options
+              </button>
+              <button
+                type="button"
+                className="mobile-unit-btn danger"
+                aria-label="Delete block"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDeleteUnit(e, unit);
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -1317,7 +1756,7 @@ export default function BlockStreamEditor({
 
   return (
     <div className="porcelain-stage">
-      <div className="tally-page">
+      <div className="doc-page">
         {/* Serene Unboxed Document Metadata & Quick Actions Strip */}
         <div className="doc-meta-strip">
           <div className="meta-inline-list">
@@ -1336,7 +1775,7 @@ export default function BlockStreamEditor({
             )}
           </div>
 
-          <div className="tally-quick-actions">
+          <div className="doc-quick-actions">
             <button
               type="button"
               className="quick-action-link slash-open-trigger"
@@ -1405,7 +1844,7 @@ export default function BlockStreamEditor({
         <div style={{ marginTop: 32, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
           <input
             type="text"
-            id="tally-bottom-prompt"
+            id="doc-bottom-prompt"
             className="bare-input paragraph-input slash-open-trigger"
             placeholder="Type '/' to insert blocks"
             value={bottomComposer}
@@ -1554,6 +1993,25 @@ export default function BlockStreamEditor({
             </div>
           </div>
         )}
+        {/* Floating Drag Preview Ghost (Mouse & Touch) */}
+        {dragState && (
+          <div
+            className="drag-ghost-chip"
+            aria-hidden="true"
+            style={{
+              left: Math.min(window.innerWidth - 220, Math.max(12, dragState.pointerX + 14)),
+              top: Math.min(window.innerHeight - 54, Math.max(12, dragState.pointerY - 22)),
+            }}
+          >
+            <GripVertical size={14} color="var(--fg-muted)" />
+            <span className="drag-ghost-label">{dragState.label}</span>
+          </div>
+        )}
+
+        {/* Accessible Reorder Announcement */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {liveAnnouncement}
+        </div>
       </div>
     </div>
   );

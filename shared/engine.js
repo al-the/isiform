@@ -1,7 +1,7 @@
 // Isomorphic zero-DOM 1D block stream engine for isiform
-// Combines Tally's 39 canonical 1D blocks[] types with FormSG extensions (YES_NO, REPEATABLE_TABLE)
+// Uniform 5-key block envelope across 39 core document/form blocks + 2 extended structured blocks (YES_NO, REPEATABLE_TABLE)
 
-export const TALLY_CANONICAL_BLOCK_TYPES = Object.freeze([
+export const CORE_BLOCK_TYPES = Object.freeze([
   // Layout & Typography (9)
   'FORM_TITLE',
   'TITLE',
@@ -49,14 +49,14 @@ export const TALLY_CANONICAL_BLOCK_TYPES = Object.freeze([
   'RESPONDENT_COUNTRY',
 ]);
 
-export const FORMSG_EXTENSION_BLOCK_TYPES = Object.freeze([
+export const EXTENDED_BLOCK_TYPES = Object.freeze([
   'YES_NO',
   'REPEATABLE_TABLE',
 ]);
 
 export const BLOCK_TYPES = Object.freeze([
-  ...TALLY_CANONICAL_BLOCK_TYPES,
-  ...FORMSG_EXTENSION_BLOCK_TYPES,
+  ...CORE_BLOCK_TYPES,
+  ...EXTENDED_BLOCK_TYPES,
 ]);
 
 export const BLOCK_TYPE_SET = new Set(BLOCK_TYPES);
@@ -236,15 +236,15 @@ export function createBlock(type, groupType = type, payload = {}, overrides = {}
 }
 
 export const SLASH_CATALOG = Object.freeze([
-  // 1. Questions (Tally 19 + FormSG Yes/No & Repeatable Table)
+  // 1. Questions (Core & Extended Widgets)
   { id: 'q_short', category: 'Questions', label: 'Short answer', description: 'Single-line text question', macro: 'QUESTION', targetType: 'INPUT_TEXT', keywords: ['text', 'short', 'name'] },
   { id: 'q_long', category: 'Questions', label: 'Long answer', description: 'Multi-line paragraph response', macro: 'QUESTION', targetType: 'TEXTAREA', keywords: ['textarea', 'paragraph', 'feedback'] },
   { id: 'q_mc', category: 'Questions', label: 'Multiple choice', description: 'Single-select radio options', macro: 'QUESTION', targetType: 'MULTIPLE_CHOICE_OPTION', keywords: ['radio', 'choice', 'single'] },
   { id: 'q_cb', category: 'Questions', label: 'Checkboxes', description: 'Multi-select checkbox list', macro: 'QUESTION', targetType: 'CHECKBOX', keywords: ['checkbox', 'multiple'] },
   { id: 'q_dd', category: 'Questions', label: 'Dropdown', description: 'Compact single-select menu', macro: 'QUESTION', targetType: 'DROPDOWN_OPTION', keywords: ['select', 'menu'] },
   { id: 'q_ms', category: 'Questions', label: 'Multi-select', description: 'Tag-based multi-option picker', macro: 'QUESTION', targetType: 'MULTI_SELECT_OPTION', keywords: ['tags', 'multi'] },
-  { id: 'q_yesno', category: 'Questions', label: 'Yes / No', description: 'Binary Yes or No toggle button', macro: 'QUESTION', targetType: 'YES_NO', keywords: ['yes', 'no', 'boolean', 'toggle', 'formsg'] },
-  { id: 'q_table', category: 'Questions', label: 'Repeatable table', description: 'Dynamic multi-row table (add rows on the fly)', macro: 'QUESTION', targetType: 'REPEATABLE_TABLE', keywords: ['table', 'rows', 'line items', 'repeatable', 'formsg'] },
+  { id: 'q_yesno', category: 'Questions', label: 'Yes / No', description: 'Binary Yes or No toggle button', macro: 'QUESTION', targetType: 'YES_NO', keywords: ['yes', 'no', 'boolean', 'toggle'] },
+  { id: 'q_table', category: 'Questions', label: 'Repeatable table', description: 'Dynamic multi-row table (add rows on the fly)', macro: 'QUESTION', targetType: 'REPEATABLE_TABLE', keywords: ['table', 'rows', 'line items', 'repeatable'] },
   { id: 'q_num', category: 'Questions', label: 'Number', description: 'Numeric value input', macro: 'QUESTION', targetType: 'INPUT_NUMBER', keywords: ['integer', 'quantity'] },
   { id: 'q_email', category: 'Questions', label: 'Email', description: 'Validated email address', macro: 'QUESTION', targetType: 'INPUT_EMAIL', keywords: ['mail', 'contact'] },
   { id: 'q_phone', category: 'Questions', label: 'Phone number', description: 'Telephone or mobile input', macro: 'QUESTION', targetType: 'INPUT_PHONE_NUMBER', keywords: ['tel', 'mobile'] },
@@ -580,6 +580,19 @@ export function extractFormTitle(blocks) {
 
 export function buildWidgetUnits(blocks) {
   const units = [];
+  const seenUnitIds = new Set();
+  const makeUniqueUnitId = (baseId) => {
+    const base = String(baseId || createUuid());
+    if (!seenUnitIds.has(base)) {
+      seenUnitIds.add(base);
+      return base;
+    }
+    let suffix = 2;
+    while (seenUnitIds.has(`${base}__${suffix}`)) suffix += 1;
+    const unique = `${base}__${suffix}`;
+    seenUnitIds.add(unique);
+    return unique;
+  };
   let i = 0;
 
   while (i < blocks.length) {
@@ -596,7 +609,7 @@ export function buildWidgetUnits(blocks) {
           j += 1;
         }
         units.push({
-          unitId: targetGroupUuid,
+          unitId: makeUniqueUnitId(targetGroupUuid),
           kind: 'QUESTION_WIDGET',
           widgetType: next.type,
           groupUuid: targetGroupUuid,
@@ -621,7 +634,7 @@ export function buildWidgetUnits(blocks) {
         j += 1;
       }
       units.push({
-        unitId: targetGroupUuid,
+        unitId: makeUniqueUnitId(targetGroupUuid),
         kind: 'INPUT_WIDGET',
         widgetType: block.type,
         groupUuid: targetGroupUuid,
@@ -638,7 +651,7 @@ export function buildWidgetUnits(blocks) {
 
     if (INPUT_PRIMITIVE_TYPES.has(block.type)) {
       units.push({
-        unitId: block.groupUuid,
+        unitId: makeUniqueUnitId(block.groupUuid),
         kind: 'INPUT_WIDGET',
         widgetType: block.type,
         groupUuid: block.groupUuid,
@@ -654,7 +667,7 @@ export function buildWidgetUnits(blocks) {
     }
 
     units.push({
-      unitId: block.uuid,
+      unitId: makeUniqueUnitId(block.uuid),
       kind: block.type === 'PAGE_BREAK' ? 'PAGE_BREAK' : 'STATIC_BLOCK',
       widgetType: block.type,
       groupUuid: block.groupUuid,
@@ -674,6 +687,12 @@ export function buildWidgetUnits(blocks) {
 export function listReferenceableFields(blocks) {
   const units = buildWidgetUnits(blocks);
   const fields = [];
+  const seenFieldUuids = new Set();
+  const pushUniqueField = (entry) => {
+    if (!entry?.uuid || seenFieldUuids.has(entry.uuid)) return;
+    seenFieldUuids.add(entry.uuid);
+    fields.push(entry);
+  };
 
   units.forEach((unit, idx) => {
     if (unit.kind === 'QUESTION_WIDGET' || unit.kind === 'INPUT_WIDGET') {
@@ -691,7 +710,7 @@ export function listReferenceableFields(blocks) {
           { uuid: `${b0.uuid}_no`, text: b0.payload?.noLabel || 'No' },
         ];
       }
-      fields.push({
+      pushUniqueField({
         uuid: unit.groupUuid,
         fieldCategory: 'INPUT_FIELD',
         widgetType: unit.widgetType,
@@ -704,7 +723,7 @@ export function listReferenceableFields(blocks) {
       if (block.type === 'HIDDEN_FIELDS' && Array.isArray(block.payload?.fields)) {
         block.payload.fields.forEach((hf) => {
           if (hf && hf.uuid) {
-            fields.push({
+            pushUniqueField({
               uuid: hf.uuid,
               fieldCategory: 'HIDDEN_FIELD',
               widgetType: 'HIDDEN_FIELDS',
@@ -719,7 +738,7 @@ export function listReferenceableFields(blocks) {
       if (block.type === 'CALCULATED_FIELDS' && Array.isArray(block.payload?.fields)) {
         block.payload.fields.forEach((cf) => {
           if (cf && cf.uuid) {
-            fields.push({
+            pushUniqueField({
               uuid: cf.uuid,
               fieldCategory: 'CALCULATED_FIELD',
               widgetType: 'CALCULATED_FIELDS',
@@ -974,6 +993,19 @@ export function resolveTextWithMentions(rawText, mentions = [], getValueByFieldU
 
 export function layoutUnitsIntoRows(visibleUnits) {
   const rows = [];
+  const seenRowIds = new Set();
+  const makeUniqueRowId = (baseId) => {
+    const base = String(baseId || createUuid());
+    if (!seenRowIds.has(base)) {
+      seenRowIds.add(base);
+      return base;
+    }
+    let suffix = 2;
+    while (seenRowIds.has(`${base}__${suffix}`)) suffix += 1;
+    const unique = `${base}__${suffix}`;
+    seenRowIds.add(unique);
+    return unique;
+  };
   let i = 0;
 
   while (i < visibleUnits.length) {
@@ -981,7 +1013,7 @@ export function layoutUnitsIntoRows(visibleUnits) {
     const colListId = unit.columnListUuid;
     if (!colListId) {
       rows.push({
-        rowId: unit.unitId,
+        rowId: makeUniqueRowId(unit.unitId),
         isMultiColumn: false,
         columns: [{ columnId: unit.unitId, ratio: 100, units: [unit] }],
       });
@@ -1016,7 +1048,7 @@ export function layoutUnitsIntoRows(visibleUnits) {
     }
 
     rows.push({
-      rowId: colListId,
+      rowId: makeUniqueRowId(colListId),
       isMultiColumn: columns.length > 1,
       columns,
     });

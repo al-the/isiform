@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  TALLY_CANONICAL_BLOCK_TYPES,
-  FORMSG_EXTENSION_BLOCK_TYPES,
+  CORE_BLOCK_TYPES,
+  EXTENDED_BLOCK_TYPES,
   BLOCK_TYPES,
   createBlock,
   createUuid,
@@ -14,9 +14,9 @@ import {
 } from './engine.js';
 import { createStarterShowcaseTemplate } from './templates.js';
 
-test('VO-01: Canonical 39 Tally block types + FormSG extension blocks and duplicate UUID rejection', () => {
-  assert.equal(TALLY_CANONICAL_BLOCK_TYPES.length, 39);
-  assert.equal(FORMSG_EXTENSION_BLOCK_TYPES.length, 2);
+test('VO-01: Core 39 block types + extended structured blocks and duplicate UUID rejection', () => {
+  assert.equal(CORE_BLOCK_TYPES.length, 39);
+  assert.equal(EXTENDED_BLOCK_TYPES.length, 2);
   assert.equal(BLOCK_TYPES.length, 41);
   const sharedId = createUuid();
   const b1 = createBlock('FORM_TITLE', 'TEXT', { text: 'Demo' }, { uuid: sharedId });
@@ -68,7 +68,7 @@ test('VO-03 & EV-005: Asymmetric validation timing contract (no nag on empty blu
   assert.equal(v.message, '');
 });
 
-test('VO-04 & FormSG Extensions: YES_NO branching, REPEATABLE_TABLE submission, and hidden INPUT_FIELD omission', () => {
+test('VO-04: Extended widgets (YES_NO branching, REPEATABLE_TABLE submission) and hidden INPUT_FIELD omission', () => {
   const tpl = createStarterShowcaseTemplate();
   const questions = reconcileQuestions(tpl.blocks);
   const textInputs = tpl.blocks.filter((b) => b.type === 'INPUT_TEXT');
@@ -90,7 +90,7 @@ test('VO-04 & FormSG Extensions: YES_NO branching, REPEATABLE_TABLE submission, 
       [companyGroup]: 'ShouldBeOmittedWhenHidden',
       [tableGroup]: [{ c1: 'Charles', c2: 'charles@company.com', c3: 'Editor' }],
     },
-    queryParams: { utm_source: 'formsg_ref' },
+    queryParams: { utm_source: 'direct_ref' },
   });
 
   assert.equal(submission.valid, true);

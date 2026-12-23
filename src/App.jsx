@@ -47,12 +47,13 @@ import {
   reconcileQuestions,
 } from '../shared/engine.js';
 import {
-  createStarterShowcaseTemplate,
+  createEventRsvpTemplate,
   DEFAULT_FORM_SETTINGS,
   TEMPLATE_GALLERY,
 } from '../shared/templates.js';
 import BlockStreamEditor from './components/BlockStreamEditor.jsx';
 import RespondentRuntime from './components/RespondentRuntime.jsx';
+import LandingPage from './components/LandingPage.jsx';
 import {
   SubmissionsPanel,
   SharePanel,
@@ -68,7 +69,7 @@ function parseSafe(str, fallback) {
   }
 }
 
-// Public FormSG-style Non-PII Submission Receipt & Workflow Status Tracker (/track/:submissionId)
+// Public Non-PII Submission Receipt & Workflow Status Tracker (/track/:submissionId)
 function PublicStatusTrackerRoute({ submissionId }) {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -97,7 +98,7 @@ function PublicStatusTrackerRoute({ submissionId }) {
   return (
     <div className="zen-shell">
       <main className="zen-main porcelain-stage">
-        <div className="tally-page">
+        <div className="doc-page">
           {loading ? (
             <p style={{ color: 'var(--fg-muted)', margin: 0 }}>Checking reference...</p>
           ) : errorMsg || !record ? (
@@ -160,6 +161,12 @@ function PublicStatusTrackerRoute({ submissionId }) {
             </div>
           )}
         </div>
+        <footer className="published-trademark">
+          <a href="/" className="published-trademark-link" aria-label="Powered by isiform">
+            <span>Made with</span>
+            <span className="brand-schoolbell published-trademark-logo">isiform</span>
+          </a>
+        </footer>
       </main>
     </div>
   );
@@ -219,7 +226,7 @@ function PublicRespondentRoute({ formId }) {
     return (
       <div className="zen-shell">
         <main className="zen-main porcelain-stage">
-          <div className="tally-page">
+          <div className="doc-page">
             <p style={{ color: 'var(--fg-muted)', margin: 0 }}>Loading form...</p>
           </div>
         </main>
@@ -231,7 +238,7 @@ function PublicRespondentRoute({ formId }) {
     return (
       <div className="zen-shell">
         <main className="zen-main porcelain-stage">
-          <div className="tally-page">
+          <div className="doc-page">
             <h1 className="page-heading" style={{ marginBottom: 10 }}>
               Form not found
             </h1>
@@ -240,6 +247,12 @@ function PublicRespondentRoute({ formId }) {
               Create a form with isiform
             </a>
           </div>
+          <footer className="published-trademark">
+            <a href="/" className="published-trademark-link" aria-label="Powered by isiform">
+              <span>Made with</span>
+              <span className="brand-schoolbell published-trademark-logo">isiform</span>
+            </a>
+          </footer>
         </main>
       </div>
     );
@@ -249,7 +262,7 @@ function PublicRespondentRoute({ formId }) {
     return (
       <div className="zen-shell">
         <main className="zen-main porcelain-stage">
-          <div className="tally-page">
+          <div className="doc-page">
             <h1 className="page-heading" style={{ marginBottom: 10 }}>
               {publicForm.title}
             </h1>
@@ -257,6 +270,12 @@ function PublicRespondentRoute({ formId }) {
               {publicForm.closedMessage || 'This form is closed to new responses.'}
             </p>
           </div>
+          <footer className="published-trademark">
+            <a href="/" className="published-trademark-link" aria-label="Powered by isiform">
+              <span>Made with</span>
+              <span className="brand-schoolbell published-trademark-logo">isiform</span>
+            </a>
+          </footer>
         </main>
       </div>
     );
@@ -280,7 +299,7 @@ function PublicRespondentRoute({ formId }) {
   );
 }
 
-function makeUnsavedWorkingForm(templateBuilder = createStarterShowcaseTemplate) {
+function makeUnsavedWorkingForm(templateBuilder = createEventRsvpTemplate) {
   const built = templateBuilder();
   const id = createShortId(6);
   const now = new Date().toISOString();
@@ -314,6 +333,7 @@ export default function App() {
 }
 
 function StudioWorkspace() {
+  const [showLanding, setShowLanding] = useState(true);
   const [user, setUser] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -715,10 +735,21 @@ function StudioWorkspace() {
   const isPublishedSynced = workingForm.status === 'PUBLISHED' && !workingForm.hasDraftBlocks;
   const isMoreTabActive = activeTab === 'settings' || activeTab === 'templates';
 
+  if (showLanding) {
+    return (
+      <LandingPage
+        onStartDraft={() => {
+          setActiveTab('editor');
+          setShowLanding(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="zen-shell">
-      {/* 3-Zone Porcelain Header (Desktop) / Compact 52px Bar (Mobile) */}
-      <header className="tally-topbar">
+      {/* 3-Zone Transparent Header (Desktop & Mobile) */}
+      <header className="studio-topbar">
         <div className="topbar-zone-left">
           <button
             type="button"
@@ -733,12 +764,17 @@ function StudioWorkspace() {
             <PanelLeft size={18} />
           </button>
 
-          <a href="/" className="brand-btn" aria-label="isiform home">
-            <span className="brand-prism-mark">i</span>
-            <span className="brand-wordmark-text">isiform</span>
+          <a
+            href="/"
+            className="brand-schoolbell-link"
+            aria-label="isiform home"
+            onClick={(e) => {
+              e.preventDefault();
+              setShowLanding(true);
+            }}
+          >
+            <span className="brand-schoolbell">isiform</span>
           </a>
-
-          <span className="mobile-topbar-title">{workingForm.title || 'Untitled form'}</span>
         </div>
 
         <nav className="topbar-zone-center" aria-label="Editor navigation">

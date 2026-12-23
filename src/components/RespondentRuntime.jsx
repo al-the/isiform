@@ -74,7 +74,7 @@ export default function RespondentRuntime({
     [questions, blocks]
   );
 
-  // FormSG URL Prefill + Field Lock (?prefill_<questionId>=Value&lock_<questionId>=1)
+  // URL Prefill + Field Lock (?prefill_<questionId>=Value&lock_<questionId>=1)
   useEffect(() => {
     const prefilled = {};
     const locked = new Set();
@@ -188,7 +188,7 @@ export default function RespondentRuntime({
         queryParams: effectiveQueryParams,
       };
 
-      // FormSG End-to-End Encrypted Storage Mode: encrypt in browser before network request!
+      // End-to-End Encrypted Storage Mode: encrypt in browser before network request!
       if (settings?.e2eeEnabled && settings?.e2eePublicKey) {
         const structuredResponses = resolvedQuestions.map((q) => {
           const fUuid = q.fields?.[0]?.uuid;
@@ -325,12 +325,17 @@ export default function RespondentRuntime({
       }
       if (b.type === 'IMAGE' && b.payload?.url) {
         return (
-          <img
-            key={b.uuid}
-            src={b.payload.url}
-            alt={b.payload.alt || 'Image'}
-            style={{ maxWidth: '100%', borderRadius: 'var(--radius-md)' }}
-          />
+          <figure key={b.uuid} className="embedded-figure">
+            <img
+              src={b.payload.url}
+              alt={b.payload.alt || 'Embedded image'}
+              referrerPolicy="no-referrer"
+              className="embedded-figure-img"
+            />
+            {b.payload.caption && (
+              <figcaption className="embedded-figcaption">{b.payload.caption}</figcaption>
+            )}
+          </figure>
         );
       }
       if ((b.type === 'EMBED' || b.type === 'EMBED_VIDEO') && b.payload?.url) {
@@ -397,7 +402,7 @@ export default function RespondentRuntime({
           wt === 'INPUT_TIME') && (
           <input
             id={`input_${fieldId}`}
-            className="tally-field-box"
+            className="doc-field-box"
             readOnly={isLocked}
             type={
               wt === 'INPUT_DATE'
@@ -422,7 +427,7 @@ export default function RespondentRuntime({
         {wt === 'TEXTAREA' && (
           <textarea
             id={`input_${fieldId}`}
-            className="tally-textarea"
+            className="doc-textarea"
             readOnly={isLocked}
             rows={firstBlock?.payload?.rows || 3}
             placeholder={firstBlock?.payload?.placeholder || ''}
@@ -435,7 +440,7 @@ export default function RespondentRuntime({
           />
         )}
 
-        {/* FormSG Yes / No Segmented Toggle */}
+        {/* Yes / No Segmented Toggle */}
         {wt === 'YES_NO' && (() => {
           const yesLabel = firstBlock?.payload?.yesLabel || 'Yes';
           const noLabel = firstBlock?.payload?.noLabel || 'No';
@@ -463,7 +468,7 @@ export default function RespondentRuntime({
           );
         })()}
 
-        {/* FormSG Repeatable Table */}
+        {/* Repeatable Table */}
         {wt === 'REPEATABLE_TABLE' && (() => {
           const cols = Array.isArray(firstBlock?.payload?.columns) ? firstBlock.payload.columns : [];
           const maxRows = Number(firstBlock?.payload?.maxRows || 10);
@@ -557,7 +562,7 @@ export default function RespondentRuntime({
 
         {wt === 'MULTIPLE_CHOICE_OPTION' && (
           <div
-            className="tally-options-list"
+            className="doc-options-list"
             role="radiogroup"
             aria-invalid={hasError ? 'true' : undefined}
             aria-describedby={hasError ? errorId : undefined}
@@ -585,7 +590,7 @@ export default function RespondentRuntime({
 
         {(wt === 'CHECKBOX' || wt === 'MULTI_SELECT_OPTION') && (
           <div
-            className="tally-options-list"
+            className="doc-options-list"
             role="group"
             aria-invalid={hasError ? 'true' : undefined}
             aria-describedby={hasError ? errorId : undefined}
@@ -619,7 +624,7 @@ export default function RespondentRuntime({
         {wt === 'DROPDOWN_OPTION' && (
           <select
             id={`input_${fieldId}`}
-            className="tally-field-box"
+            className="doc-field-box"
             disabled={isLocked}
             value={val ?? ''}
             aria-invalid={hasError ? 'true' : undefined}
@@ -642,7 +647,7 @@ export default function RespondentRuntime({
         {wt === 'RESPONDENT_COUNTRY' && (
           <select
             id={`input_${fieldId}`}
-            className="tally-field-box"
+            className="doc-field-box"
             disabled={isLocked}
             value={val ?? ''}
             aria-invalid={hasError ? 'true' : undefined}
@@ -724,7 +729,7 @@ export default function RespondentRuntime({
             handleAnswerInput(unit, copy);
           };
           return (
-            <div className="tally-options-list">
+            <div className="doc-options-list">
               {currentOrder.map((itemText, idx) => (
                 <div
                   key={`${itemText}-${idx}`}
@@ -818,7 +823,7 @@ export default function RespondentRuntime({
               id={`input_${fieldId}`}
               type="file"
               accept={firstBlock?.payload?.accept || '*'}
-              className="tally-field-box"
+              className="doc-field-box"
               style={{ paddingTop: 6 }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -835,7 +840,7 @@ export default function RespondentRuntime({
           <input
             id={`input_${fieldId}`}
             type="text"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ fontStyle: 'italic', fontSize: 16 }}
             placeholder={firstBlock?.payload?.placeholder || 'Type full name to sign'}
             value={val ?? ''}
@@ -872,7 +877,7 @@ export default function RespondentRuntime({
         {hasError && (
           <div
             id={errorId}
-            className="isiform-validation-error tally-validation-error"
+            className="isiform-validation-error"
             role="alert"
           >
             <AlertCircle size={13} />
@@ -883,13 +888,13 @@ export default function RespondentRuntime({
     );
   };
 
-  // Terminal Thank-You + FormSG Official Receipt & Status Tracker Link
+  // Terminal Thank-You + Official Receipt & Status Tracker Link
   if (completedState) {
     const tyPage =
       runtime.thankYouPages[completedState.thankYouIndex] || runtime.thankYouPages[0];
     return (
       <div className="porcelain-stage" style={accentStyle}>
-        <div className="tally-page">
+        <div className="doc-page">
           {tyPage && tyPage.rows.length > 0 ? (
             <div className="runtime-rows">
               {tyPage.rows.map((row) => (
@@ -967,6 +972,19 @@ export default function RespondentRuntime({
             </div>
           )}
         </div>
+
+        <footer className="published-trademark">
+          <a
+            href="/"
+            className="published-trademark-link"
+            target={isPreviewMode ? '_blank' : undefined}
+            rel={isPreviewMode ? 'noopener noreferrer' : undefined}
+            aria-label="Powered by isiform"
+          >
+            <span>Made with</span>
+            <span className="brand-schoolbell published-trademark-logo">isiform</span>
+          </a>
+        </footer>
       </div>
     );
   }
@@ -988,7 +1006,7 @@ export default function RespondentRuntime({
       )}
 
       <div className="porcelain-stage">
-        <div className="tally-page">
+        <div className="doc-page">
           {/* Minimalist Preview Bar (only in Studio Preview tab) */}
           {isPreviewMode && (
             <div className="doc-meta-strip">
@@ -1115,6 +1133,19 @@ export default function RespondentRuntime({
             </div>
           </form>
         </div>
+
+        <footer className="published-trademark">
+          <a
+            href="/"
+            className="published-trademark-link"
+            target={isPreviewMode ? '_blank' : undefined}
+            rel={isPreviewMode ? 'noopener noreferrer' : undefined}
+            aria-label="Powered by isiform"
+          >
+            <span>Made with</span>
+            <span className="brand-schoolbell published-trademark-logo">isiform</span>
+          </a>
+        </footer>
       </div>
     </div>
   );

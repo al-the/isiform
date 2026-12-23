@@ -1,13 +1,131 @@
 # isiform
 
-Minimalist document-first SaaS form builder combining **Tally's** flat 1D `blocks[]` document editing architecture with **FormSG's** high-trust capabilities, built on Firebase Authentication, Cloud Firestore Enterprise (`isiform-db`), and Google Cloud Run.
+An open-source, minimalist document-first form builder. Write forms like a document—with branching logic, repeatable tables, live score calculations, submission receipts, and optional zero-knowledge end-to-end encryption.
 
-## Capabilities
+Built and maintained by **Malim AI Labs Social Enterprise**.
 
-- **Pure Minimalist WYSIWYG Document Canvas**: Clean white page (`Inter`), side-by-side multi-column editing, whisper-quiet hover left gutter (`+`, group vs `Alt`-click atomic `Trash`, `6-dot` block menu), collapsible 1-line logic/variable chips, and `/` floating command palette.
-- **Flat 1D Block Stream (`shared/engine.js`)**: Uniform 5-key block envelope across Tally's 39 canonical block types plus FormSG `YES_NO` and `REPEATABLE_TABLE` blocks, `PAGE_BREAK` pagination, `@` answer piping, 21 conditional operators, 6 actions, and asymmetric validation timing.
-- **FormSG High-Trust Features**:
-  - **End-to-End Encrypted Storage Mode (`src/utils/e2ee.js`)**: Browser-generated `ECDH P-256` + `AES-256-GCM` keypair; respondents encrypt submissions client-side before upload, and authors unlock responses locally with their secret key.
-  - **Repeatable Table & Yes/No Widgets**: Dynamic multi-row table inputs (`+ Add another row`) and binary segmented toggles.
-  - **Prefilled & Locked URL Generator**: Pre-populate fields via `?prefill_<questionId>=value&lock_<questionId>=1` with tamper-proof read-only field locks.
-  - **Official Submission Receipts & Status Tracker**: Every response issues a Reference ID (`sub_...`), downloadable `.txt` receipt, and non-PII status tracking page (`/track/:submissionId` with `Submitted`, `Under Review`, `Approved`, and `Action Required` workflow states).
+---
+
+## Features
+
+- **Document-First Block Editor**
+  - Clean porcelain writing canvas with inline editing, multi-column side-by-side layouts, and a `/` slash command palette for 41 block types.
+  - Accessible block relocation via mouse drag-and-drop, touch drag handle, mobile one-tap up/down controls, and keyboard shortcuts (`Alt + ↑/↓` or `↑/↓/Home/End` on drag handles).
+  - Ready-to-use templates including Visual Test Quiz (with embedded images and automatic scoring), Customer Satisfaction Survey, Event RSVP, Contact Us, Job Application, Bug Report, Order Request, and Workshop Registration.
+- **Isomorphic Form Engine (`shared/engine.js`)**
+  - Zero-DOM 1D block stream shared identically between the React client and Express server.
+  - Multi-page flows (`PAGE_BREAK`), `@` answer piping, hidden URL parameters, calculated variables, 21 conditional operators, 6 logic actions, and asymmetric field validation.
+- **Privacy & High-Trust Workflows**
+  - **Optional End-to-End Encrypted Storage Mode (`src/utils/e2ee.js`)**: Browser-generated `ECDH P-256` + `HKDF/SHA-256` + `AES-256-GCM` keypairs. Respondent browsers encrypt answers locally before transmission, and only the author's downloaded secret key can decrypt responses.
+  - **Prefilled & Locked URLs**: Populate fields via `?prefill_<questionId>=value&lock_<questionId>=1` with read-only locks.
+  - **Receipts & Non-PII Status Tracking**: Every submission receives a Reference ID (`sub_...`), downloadable `.txt` receipt, and public status tracker (`/track/:submissionId`) supporting `Submitted`, `Under Review`, `Approved`, and `Action Required` states.
+  - **Signed Webhooks**: HMAC-SHA256 signed webhook deliveries with test triggers and delivery logs.
+
+---
+
+## Tech Stack
+
+- **Frontend**: React 19, Vite 6, Lucide Icons, Web Crypto API
+- **Backend**: Node.js, Express 4, Firebase Admin SDK
+- **Database & Auth**: Firebase Authentication & Cloud Firestore (`firestore.rules`)
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- Node.js 20+
+- A Firebase project with **Authentication** (Google Sign-In) and **Cloud Firestore** enabled
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure environment & Firebase
+
+1. Copy `.env.example` to `.env` and adjust values as needed:
+   ```bash
+   cp .env.example .env
+   ```
+2. Update `firebase-applet-config.json` with your Firebase web app configuration and Firestore database ID, and ensure Application Default Credentials (or `GOOGLE_APPLICATION_CREDENTIALS`) are available for `firebase-admin` on the server.
+3. Deploy Firestore security rules:
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
+
+### 3. Run in development
+
+Start the API server and Vite frontend in separate terminals:
+
+```bash
+# Terminal 1 — Express API server (default port 8080)
+npm start
+
+# Terminal 2 — Vite dev server (proxies /api to localhost:8080)
+npm run dev
+```
+
+### 4. Build for production
+
+```bash
+npm run build
+npm start
+```
+
+---
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start Vite development server |
+| `npm run build` | Build production frontend into `dist/` |
+| `npm start` | Start Express API & static file server |
+| `npm test` | Run isomorphic form engine unit tests (`shared/engine.test.js`) |
+| `npm run lint:rules` | Lint `firestore.rules` with Firebase security rules ESLint plugin |
+
+---
+
+## Project Structure
+
+```text
+.
+├── shared/
+│   ├── engine.js           # Isomorphic 1D block stream, logic & validation engine
+│   ├── engine.test.js      # Node.js unit tests for engine guarantees
+│   └── templates.js        # Built-in form & quiz template gallery
+├── src/
+│   ├── components/
+│   │   ├── LandingPage.jsx
+│   │   ├── BlockStreamEditor.jsx
+│   │   ├── LogicBlockEditor.jsx
+│   │   ├── RespondentRuntime.jsx
+│   │   └── SubmissionsAndIntegrations.jsx
+│   ├── utils/
+│   │   └── e2ee.js         # Client-side ECDH P-256 + AES-256-GCM encryption
+│   ├── App.jsx
+│   ├── firebase.js
+│   └── index.css
+├── public/                 # Static assets served at /
+├── server.js               # Express API, public form endpoints, webhooks & static host
+├── firestore.rules         # Cloud Firestore security rules
+└── firebase-blueprint.json # Firestore data model schema
+```
+
+---
+
+## Contributing & Security
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+
+If you discover a security vulnerability—especially related to end-to-end encryption, authentication, or Firestore rules—please follow [SECURITY.md](SECURITY.md).
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).  
+© 2026 Malim AI Labs Social Enterprise. All rights reserved.

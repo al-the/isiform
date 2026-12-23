@@ -178,7 +178,7 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
   }
 });
 
-// Author route: FormSG-style Submission Workflow Status Tracker update (Submitted -> Under Review -> Approved / Action Required)
+// Author route: Submission Workflow Status Tracker update (Submitted -> Under Review -> Approved / Action Required)
 const ALLOWED_WORKFLOW_STATUSES = new Set([
   'Submitted',
   'Under Review',
@@ -226,7 +226,7 @@ app.patch('/api/submissions/:submissionId/status', requireAuth, async (req, res)
   }
 });
 
-// Public route: FormSG-style Non-PII Submission Receipt & Status Tracker (/track/:submissionId)
+// Public route: Non-PII Submission Receipt & Status Tracker (/track/:submissionId)
 app.get('/api/public/track/:submissionId', async (req, res) => {
   try {
     const { submissionId } = req.params;
@@ -397,7 +397,7 @@ app.get('/api/public/forms/:formId', async (req, res) => {
   }
 });
 
-// Public Respondent route: supports BOTH Standard server-validated submissions AND FormSG E2EE zero-knowledge ciphertext submissions
+// Public Respondent route: supports both standard server-validated submissions and E2EE zero-knowledge ciphertext submissions
 app.post('/api/public/forms/:formId/respond', async (req, res) => {
   try {
     const { formId } = req.params;
@@ -434,7 +434,7 @@ app.post('/api/public/forms/:formId/respond', async (req, res) => {
         : `resp_${createShortId(10)}`;
     const submittedAt = new Date().toISOString();
 
-    // Branch A: End-to-End Encrypted Storage Mode (FormSG cryptoV4 style zero-knowledge envelope)
+    // Branch A: End-to-End Encrypted Storage Mode (zero-knowledge ciphertext envelope)
     if (settings.e2eeEnabled && settings.e2eePublicKey) {
       const env = req.body?.encryptedEnvelope;
       if (

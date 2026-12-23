@@ -145,7 +145,7 @@ export function SubmissionsPanel({
           </button>
         </div>
 
-        {/* FormSG E2EE Client-Side Unlock Bar */}
+        {/* E2EE Client-Side Unlock Bar */}
         {(hasEncryptedRows || form.settings?.e2eeEnabled) && (
           <div
             style={{
@@ -392,7 +392,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
             type="text"
             readOnly
             aria-label="Shareable respondent link"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 280px', maxWidth: 480, fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
             value={shareUrl}
           />
@@ -413,7 +413,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
         </div>
       </div>
 
-      {/* FormSG URL Prefill + Tamper-Lock Link Generator */}
+      {/* URL Prefill + Tamper-Lock Link Generator */}
       <div className="clean-section">
         <div>
           <h2 className="section-heading" style={{ marginBottom: 4 }}>
@@ -426,7 +426,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <select
             aria-label="Question to prefill"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 200px', maxWidth: 260 }}
             value={prefillQid}
             onChange={(e) => setPrefillQid(e.target.value)}
@@ -443,7 +443,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
           <input
             type="text"
             aria-label="Prefill value"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 200px', maxWidth: 260 }}
             placeholder="Prefilled value..."
             value={prefillVal}
@@ -463,7 +463,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
             type="text"
             readOnly
             aria-label="Generated prefilled URL"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 280px', maxWidth: 480, fontFamily: 'var(--font-mono)', fontSize: 12 }}
             value={prefilledUrl}
           />
@@ -485,7 +485,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
             type="text"
             readOnly
             aria-label="Embed snippet"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 280px', maxWidth: 480, fontFamily: 'var(--font-mono)', fontSize: 12 }}
             value={embedSnippet}
           />
@@ -528,7 +528,7 @@ export function SettingsAndWebhooksPanel({
       e2eeEnabled: true,
       e2eePublicKey: pair.publicKey,
     });
-    // Auto-download secret key file just like FormSG Storage Mode
+    // Auto-download secret key file for client-side E2EE decryption
     const blob = new Blob([pair.secretKey], { type: 'text/plain;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -560,7 +560,7 @@ export function SettingsAndWebhooksPanel({
 
   return (
     <div className="clean-view">
-      {/* FormSG End-to-End Encrypted Storage Mode */}
+      {/* End-to-End Encrypted Storage Mode */}
       <div className="clean-section">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ maxWidth: 560 }}>
@@ -571,7 +571,7 @@ export function SettingsAndWebhooksPanel({
               <KeyRound size={17} /> End-to-End Encrypted Storage Mode
             </h2>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
-              Inspired by FormSG Storage Mode: respondent browsers encrypt answers with an asymmetric ECDH P-256 public key before submission. Only your downloaded secret key can decrypt responses.
+              Respondent browsers encrypt answers locally with an asymmetric ECDH P-256 public key before submission. Only your downloaded secret key can decrypt responses.
             </p>
           </div>
 
@@ -647,7 +647,7 @@ export function SettingsAndWebhooksPanel({
             </label>
             <input
               type="text"
-              className="tally-field-box"
+              className="doc-field-box"
               value={settings.submitButtonLabel || 'Submit'}
               onChange={(e) => onUpdateSettings({ submitButtonLabel: e.target.value })}
             />
@@ -660,7 +660,7 @@ export function SettingsAndWebhooksPanel({
             <input
               type="number"
               min={0}
-              className="tally-field-box"
+              className="doc-field-box"
               value={settings.submissionLimit ?? 0}
               onChange={(e) =>
                 onUpdateSettings({ submissionLimit: Math.max(0, Number(e.target.value) || 0) })
@@ -673,7 +673,7 @@ export function SettingsAndWebhooksPanel({
               Deduplicate by field
             </label>
             <select
-              className="tally-field-box"
+              className="doc-field-box"
               value={settings.uniqueSubmissionKey || ''}
               onChange={(e) => onUpdateSettings({ uniqueSubmissionKey: e.target.value })}
             >
@@ -694,7 +694,7 @@ export function SettingsAndWebhooksPanel({
             </label>
             <input
               type="url"
-              className="tally-field-box"
+              className="doc-field-box"
               placeholder="https://..."
               value={settings.redirectOnCompletion || ''}
               onChange={(e) => onUpdateSettings({ redirectOnCompletion: e.target.value })}
@@ -718,7 +718,7 @@ export function SettingsAndWebhooksPanel({
             type="url"
             required
             aria-label="Webhook URL"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 240px', maxWidth: 360 }}
             placeholder="https://hooks.example.com/isiform"
             value={whUrl}
@@ -727,7 +727,7 @@ export function SettingsAndWebhooksPanel({
           <input
             type="text"
             aria-label="Webhook label"
-            className="tally-field-box"
+            className="doc-field-box"
             style={{ flex: '1 1 160px', maxWidth: 220 }}
             placeholder="Label (optional)"
             value={whDesc}

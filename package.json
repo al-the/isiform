@@ -1,7 +1,18 @@
 {
   "name": "isiform",
   "version": "1.0.0",
-  "private": true,
+  "description": "Minimalist open-source document-first form builder with branching logic, repeatable tables, and optional end-to-end encryption.",
+  "license": "MIT",
+  "author": "Malim AI Labs Social Enterprise",
+  "keywords": [
+    "form-builder",
+    "forms",
+    "open-source",
+    "e2ee",
+    "quiz",
+    "survey",
+    "react"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",
