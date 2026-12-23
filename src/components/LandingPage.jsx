@@ -147,10 +147,10 @@ export default function LandingPage({ onStartDraft }) {
       {/* Quiet Copyright Footer */}
       <footer className="landing-footer">
         <nav className="landing-footer-links" aria-label="Footer links">
-          {/* TODO: replace href with your live isiform feedback form URL */}
           <a
-            href="#"
-            onClick={(e) => e.preventDefault()}
+            href="https://isiform.dev/r/FkHPhs"
+            target="_blank"
+            rel="noopener noreferrer"
             className="landing-prism-link"
           >
             Feedback
