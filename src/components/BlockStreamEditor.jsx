@@ -93,6 +93,8 @@ function AutoGrow({ value, onChange, onKeyDown, className, placeholder, ...rest 
 
 export default function BlockStreamEditor({
   blocks,
+  formStatusLabel = 'Draft',
+  isPublishedLive = false,
   e2eeEnabled = false,
   onChangeBlocks,
   onOpenEncryptionSettings,
@@ -100,6 +102,7 @@ export default function BlockStreamEditor({
   const [slashState, setSlashState] = useState(null);
   const [mentionState, setMentionState] = useState(null);
   const [contextUnitId, setContextUnitId] = useState(null);
+  const [activeMobileUnitId, setActiveMobileUnitId] = useState(null);
   const [expandedSystemIds, setExpandedSystemIds] = useState(() => new Set());
   const [bottomComposer, setBottomComposer] = useState('');
   const slashInputRef = useRef(null);
@@ -435,12 +438,18 @@ export default function BlockStreamEditor({
     const lastIdx = lastBlockIndexOfUnit(unit);
     const b0 = unit.blocks[0];
 
+    const isMobileActive = activeMobileUnitId === unit.unitId || isMenuOpen;
+
     return (
       <div
         key={unit.unitId}
-        className={`unit-block ${isHidden ? 'is-hidden-default' : ''}`}
+        className={`unit-block ${isHidden ? 'is-hidden-default' : ''} ${
+          isMobileActive ? 'is-mobile-active' : ''
+        }`}
+        onFocus={() => setActiveMobileUnitId(unit.unitId)}
+        onClick={() => setActiveMobileUnitId(unit.unitId)}
       >
-        {/* Whisper-light Tally Left Gutter */}
+        {/* Desktop Whisper-Light Left Gutter */}
         <div className={`unit-gutter ${isMenuOpen ? 'is-open' : ''}`}>
           <button
             type="button"
@@ -468,9 +477,10 @@ export default function BlockStreamEditor({
           </button>
         </div>
 
-        {/* Minimalist 6-Dot Context Popover */}
+        {/* Minimalist 6-Dot Context Popover (Bottom Sheet on Mobile) */}
         {isMenuOpen && (
           <div className="context-menu" role="menu">
+            <div className="sheet-handle" />
             {(unit.kind === 'QUESTION_WIDGET' || unit.kind === 'INPUT_WIDGET') && (
               <button
                 type="button"
@@ -1264,220 +1274,287 @@ export default function BlockStreamEditor({
             </div>
           );
         })()}
+
+        {/* Mobile Touch Action Strip (Visible <= 768px when block is focused/tapped) */}
+        {isMobileActive && (
+          <div className="mobile-unit-bar">
+            <button
+              type="button"
+              className="mobile-unit-btn slash-open-trigger"
+              onClick={(e) => {
+                e.stopPropagation();
+                openSlashMenuAt(e.currentTarget, lastIdx);
+              }}
+            >
+              <Plus size={14} /> Add
+            </button>
+            <button
+              type="button"
+              className="mobile-unit-btn gutter-menu-trigger"
+              onClick={(e) => {
+                e.stopPropagation();
+                setContextUnitId(isMenuOpen ? null : unit.unitId);
+              }}
+            >
+              <GripVertical size={14} /> Options
+            </button>
+            <button
+              type="button"
+              className="mobile-unit-btn danger"
+              aria-label="Delete block"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDeleteUnit(e, unit);
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
-    <div className="tally-page">
-      {/* Subtle Tally Top Document Action Row */}
-      <div className="tally-quick-actions">
-        <button
-          type="button"
-          className="quick-action-link slash-open-trigger"
-          onClick={(e) => openSlashMenuAt(e.currentTarget, blocks.length - 1)}
-        >
-          <Plus size={13} /> Insert block
-        </button>
-        <button
-          type="button"
-          className="quick-action-link"
-          onClick={() => {
-            const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
-              logicalOperator: 'AND',
-              conditions: [
-                {
-                  id: createUuid(),
-                  kind: 'SINGLE',
-                  fieldUuid: refFields[0]?.uuid || '',
-                  operator: 'IS',
-                  valueType: 'LITERAL',
-                  value: '',
-                },
-              ],
-              actions: [{ id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [] }],
-            });
-            setExpandedSystemIds((prev) => new Set(prev).add(logicBlock.uuid));
-            commitBlocks([...blocks, logicBlock]);
-          }}
-        >
-          <GitBranch size={13} /> Add logic
-        </button>
-        {onOpenEncryptionSettings && (
-          <button
-            type="button"
-            className="quick-action-link"
-            onClick={onOpenEncryptionSettings}
-          >
-            <Lock size={12} />
-            {e2eeEnabled ? 'End-to-end encrypted (Storage Mode)' : 'Enable E2EE'}
-          </button>
-        )}
-      </div>
-
-      {/* WYSIWYG 1D Stream with Live Multi-Column Rows */}
-      <div className="editor-stream">
-        {rows.map((row) => (
-          <div
-            key={row.rowId}
-            className={`editor-row ${row.isMultiColumn ? 'is-multicol' : ''}`}
-          >
-            {row.columns.map((col) => (
-              <div
-                key={col.columnId}
-                className="editor-col"
-                style={{ width: `${col.ratio}%` }}
-              >
-                {col.units.map((u) => renderUnit(u))}
-              </div>
-            ))}
+    <div className="porcelain-stage">
+      <div className="tally-page">
+        {/* Serene Unboxed Document Metadata & Quick Actions Strip */}
+        <div className="doc-meta-strip">
+          <div className="meta-inline-list">
+            <span className={isPublishedLive ? 'meta-status-live' : 'meta-status-draft'}>
+              {formStatusLabel}
+            </span>
+            <span className="meta-sep">·</span>
+            <span>{units.length} {units.length === 1 ? 'block' : 'blocks'}</span>
+            {e2eeEnabled && (
+              <>
+                <span className="meta-sep">·</span>
+                <span className="meta-status-e2ee" title="End-to-End Encrypted Storage Mode">
+                  <Lock size={12} /> E2EE
+                </span>
+              </>
+            )}
           </div>
-        ))}
-      </div>
 
-      {/* Tally Signature Bottom Prompt Line */}
-      <div style={{ marginTop: 28 }}>
-        <input
-          type="text"
-          id="tally-bottom-prompt"
-          className="bare-input paragraph-input slash-open-trigger"
-          placeholder="Type '/' to insert blocks"
-          value={bottomComposer}
-          onChange={(e) => {
-            const v = e.target.value;
-            setBottomComposer(v);
-            if (v.startsWith('/')) {
-              openSlashMenuAt(e.currentTarget, blocks.length - 1, null, v.slice(1));
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && bottomComposer.trim()) {
-              e.preventDefault();
-              commitBlocks([
-                ...blocks,
-                createBlock('TEXT', 'TEXT', { text: bottomComposer }),
-              ]);
-              setBottomComposer('');
-            }
-          }}
-        />
-      </div>
-
-      {/* Floating Minimalist "/" Command Palette */}
-      {slashState && (
-        <div
-          className="slash-palette"
-          style={{ left: slashState.x, top: slashState.y }}
-          role="dialog"
-          aria-label="Insert block menu"
-        >
-          <div className="slash-search">
-            <Search size={14} color="var(--fg-muted)" />
-            <input
-              ref={slashInputRef}
-              type="text"
-              placeholder="Search blocks (e.g. email, table, yes/no, logic)..."
-              value={slashState.query}
-              onChange={(e) =>
-                setSlashState({ ...slashState, query: e.target.value, highlight: 0 })
-              }
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setSlashState(null);
-                  setBottomComposer('');
-                } else if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setSlashState((s) => ({
-                    ...s,
-                    highlight: Math.min(filteredCatalog.length - 1, s.highlight + 1),
-                  }));
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setSlashState((s) => ({
-                    ...s,
-                    highlight: Math.max(0, s.highlight - 1),
-                  }));
-                } else if (e.key === 'Enter' && filteredCatalog[slashState.highlight]) {
-                  e.preventDefault();
-                  insertCatalogEntry(filteredCatalog[slashState.highlight]);
-                }
+          <div className="tally-quick-actions">
+            <button
+              type="button"
+              className="quick-action-link slash-open-trigger"
+              onClick={(e) => openSlashMenuAt(e.currentTarget, blocks.length - 1)}
+            >
+              <Plus size={13} /> Insert block
+            </button>
+            <button
+              type="button"
+              className="quick-action-link"
+              onClick={() => {
+                const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
+                  logicalOperator: 'AND',
+                  conditions: [
+                    {
+                      id: createUuid(),
+                      kind: 'SINGLE',
+                      fieldUuid: refFields[0]?.uuid || '',
+                      operator: 'IS',
+                      valueType: 'LITERAL',
+                      value: '',
+                    },
+                  ],
+                  actions: [{ id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [] }],
+                });
+                setExpandedSystemIds((prev) => new Set(prev).add(logicBlock.uuid));
+                commitBlocks([...blocks, logicBlock]);
               }}
-            />
-          </div>
-
-          <div className="slash-tabs">
-            {SLASH_CATEGORIES.map((cat) => (
+            >
+              <GitBranch size={13} /> Add logic
+            </button>
+            {onOpenEncryptionSettings && (
               <button
-                key={cat}
                 type="button"
-                className={`slash-tab ${slashState.category === cat ? 'active' : ''}`}
-                onClick={() => setSlashState({ ...slashState, category: cat, highlight: 0 })}
+                className="quick-action-link"
+                onClick={onOpenEncryptionSettings}
               >
-                {cat}
+                <Lock size={12} />
+                {e2eeEnabled ? 'Encryption active' : 'Enable E2EE'}
               </button>
-            ))}
-          </div>
-
-          <div className="slash-items">
-            {filteredCatalog.length === 0 ? (
-              <div style={{ padding: 12, fontSize: 12.5, color: 'var(--fg-muted)' }}>
-                No matching blocks
-              </div>
-            ) : (
-              filteredCatalog.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`slash-item ${idx === slashState.highlight ? 'active' : ''}`}
-                  onClick={() => insertCatalogEntry(item)}
-                >
-                  <div>
-                    <div className="slash-item-title">{item.label}</div>
-                    <div className="slash-item-sub">{item.description}</div>
-                  </div>
-                </button>
-              ))
             )}
           </div>
         </div>
-      )}
 
-      {/* "@" Answer Piping Palette */}
-      {mentionState && (
-        <div
-          className="slash-palette"
-          style={{ left: mentionState.x, top: mentionState.y, maxHeight: 280 }}
-          role="dialog"
-          aria-label="Mention answer"
-        >
-          <div style={{ padding: '8px 11px', borderBottom: '1px solid var(--border-subtle)', fontSize: 11.5, fontWeight: 600, color: 'var(--fg-muted)' }}>
-            Insert answer (@mention)
+        {/* WYSIWYG 1D Stream with Live Multi-Column Rows */}
+        <div className="editor-stream">
+          {rows.map((row) => (
+            <div
+              key={row.rowId}
+              className={`editor-row ${row.isMultiColumn ? 'is-multicol' : ''}`}
+            >
+              {row.columns.map((col) => (
+                <div
+                  key={col.columnId}
+                  className="editor-col"
+                  style={{ width: `${col.ratio}%` }}
+                >
+                  {col.units.map((u) => renderUnit(u))}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* Minimalist Bottom Composer Line */}
+        <div style={{ marginTop: 32, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+          <input
+            type="text"
+            id="tally-bottom-prompt"
+            className="bare-input paragraph-input slash-open-trigger"
+            placeholder="Type '/' to insert blocks"
+            value={bottomComposer}
+            onChange={(e) => {
+              const v = e.target.value;
+              setBottomComposer(v);
+              if (v.startsWith('/')) {
+                openSlashMenuAt(e.currentTarget, blocks.length - 1, null, v.slice(1));
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && bottomComposer.trim()) {
+                e.preventDefault();
+                commitBlocks([
+                  ...blocks,
+                  createBlock('TEXT', 'TEXT', { text: bottomComposer }),
+                ]);
+                setBottomComposer('');
+              }
+            }}
+          />
+        </div>
+
+        {/* Floating Minimalist "/" Command Palette (Frosted Bottom Sheet on Mobile) */}
+        {slashState && (
+          <div
+            className="slash-palette"
+            style={{ left: slashState.x, top: slashState.y }}
+            role="dialog"
+            aria-label="Insert block menu"
+          >
+            <div className="sheet-handle" />
+            <div className="slash-search">
+              <Search size={15} color="var(--fg-muted)" />
+              <input
+                ref={slashInputRef}
+                type="text"
+                placeholder="Search blocks (e.g. email, table, yes/no, logic)..."
+                value={slashState.query}
+                onChange={(e) =>
+                  setSlashState({ ...slashState, query: e.target.value, highlight: 0 })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSlashState(null);
+                    setBottomComposer('');
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSlashState((s) => ({
+                      ...s,
+                      highlight: Math.min(filteredCatalog.length - 1, s.highlight + 1),
+                    }));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSlashState((s) => ({
+                      ...s,
+                      highlight: Math.max(0, s.highlight - 1),
+                    }));
+                  } else if (e.key === 'Enter' && filteredCatalog[slashState.highlight]) {
+                    e.preventDefault();
+                    insertCatalogEntry(filteredCatalog[slashState.highlight]);
+                  }
+                }}
+              />
+            </div>
+
+            <div className="slash-tabs">
+              {SLASH_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`slash-tab ${slashState.category === cat ? 'active' : ''}`}
+                  onClick={() => setSlashState({ ...slashState, category: cat, highlight: 0 })}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="slash-items">
+              {filteredCatalog.length === 0 ? (
+                <div style={{ padding: 14, fontSize: 13, color: 'var(--fg-muted)' }}>
+                  No matching blocks
+                </div>
+              ) : (
+                filteredCatalog.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`slash-item ${idx === slashState.highlight ? 'active' : ''}`}
+                    onClick={() => insertCatalogEntry(item)}
+                  >
+                    <div>
+                      <div className="slash-item-title">{item.label}</div>
+                      <div className="slash-item-sub">{item.description}</div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
-          <div className="slash-items">
-            {refFields.map((f) => (
+        )}
+
+        {/* "@" Answer Piping Palette */}
+        {mentionState && (
+          <div
+            className="slash-palette"
+            style={{ left: mentionState.x, top: mentionState.y, maxHeight: 300 }}
+            role="dialog"
+            aria-label="Mention answer"
+          >
+            <div className="sheet-handle" />
+            <div
+              style={{
+                padding: '10px 14px',
+                borderBottom: '1px solid var(--border-subtle)',
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--fg-muted)',
+              }}
+            >
+              Insert answer (@mention)
+            </div>
+            <div className="slash-items">
+              {refFields.map((f) => (
+                <button
+                  key={f.uuid}
+                  type="button"
+                  className="slash-item"
+                  onClick={() =>
+                    insertMentionToken(mentionState.targetBlockUuid, `{{@${f.uuid}|}}`)
+                  }
+                >
+                  <span className="slash-item-title">@{f.label}</span>
+                  <span className="kbd-hint">{f.fieldCategory.replace('_FIELD', '')}</span>
+                </button>
+              ))}
               <button
-                key={f.uuid}
                 type="button"
                 className="slash-item"
-                onClick={() =>
-                  insertMentionToken(mentionState.targetBlockUuid, `{{@${f.uuid}|}}`)
-                }
+                onClick={() => insertMentionToken(mentionState.targetBlockUuid, '{{@today}}')}
               >
-                <span className="slash-item-title">@{f.label}</span>
-                <span className="kbd-hint">{f.fieldCategory.replace('_FIELD', '')}</span>
+                <span className="slash-item-title">@Today</span>
+                <span className="kbd-hint">DATE</span>
               </button>
-            ))}
-            <button
-              type="button"
-              className="slash-item"
-              onClick={() => insertMentionToken(mentionState.targetBlockUuid, '{{@today}}')}
-            >
-              <span className="slash-item-title">@Today</span>
-              <span className="kbd-hint">DATE</span>
-            </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -277,13 +277,8 @@ export default function RespondentRuntime({
         return (
           <h1
             key={b.uuid}
-            style={{
-              fontSize: 34,
-              fontWeight: 700,
-              letterSpacing: '-0.03em',
-              lineHeight: 1.2,
-              margin: 0,
-            }}
+            className="title-h1-input"
+            style={{ margin: 0 }}
           >
             {unit.resolvedText || 'Untitled'}
           </h1>
@@ -893,81 +888,85 @@ export default function RespondentRuntime({
     const tyPage =
       runtime.thankYouPages[completedState.thankYouIndex] || runtime.thankYouPages[0];
     return (
-      <div className="tally-page" style={accentStyle}>
-        {tyPage && tyPage.rows.length > 0 ? (
-          <div className="runtime-rows">
-            {tyPage.rows.map((row) => (
-              <div key={row.rowId} className="runtime-row">
-                {row.columns.map((col) => (
-                  <div
-                    key={col.columnId}
-                    className="runtime-col"
-                    style={{ width: `${col.ratio}%` }}
-                  >
-                    {col.units.map((u) => renderUnit(u))}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div>
-            <h1 style={{ fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', margin: '0 0 8px' }}>
-              Thank you
-            </h1>
-            <p style={{ color: 'var(--fg-secondary)', margin: 0 }}>
-              Your response has been submitted.
-            </p>
-          </div>
-        )}
+      <div className="porcelain-stage" style={accentStyle}>
+        <div className="tally-page">
+          {tyPage && tyPage.rows.length > 0 ? (
+            <div className="runtime-rows">
+              {tyPage.rows.map((row) => (
+                <div key={row.rowId} className="runtime-row">
+                  {row.columns.map((col) => (
+                    <div
+                      key={col.columnId}
+                      className="runtime-col"
+                      style={{ width: `${col.ratio}%` }}
+                    >
+                      {col.units.map((u) => renderUnit(u))}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div>
+              <h1 className="page-heading" style={{ marginBottom: 8 }}>
+                Thank you
+              </h1>
+              <p style={{ color: 'var(--fg-secondary)', margin: 0 }}>
+                Your response has been submitted.
+              </p>
+            </div>
+          )}
 
-        {settings?.enableReceipt !== false && (
-          <div className="receipt-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-secondary)' }}>
-                Submission receipt
-              </span>
-              {completedState.isEncrypted && (
-                <span className="pill-status e2ee">
-                  <Lock size={11} /> End-to-end encrypted
+          {settings?.enableReceipt !== false && (
+            <div className="receipt-box">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fg-secondary)' }}>
+                  Submission receipt
                 </span>
-              )}
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-              <div>
-                <span style={{ color: 'var(--fg-muted)' }}>Reference ID: </span>
-                <code style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-                  {completedState.submissionId}
-                </code>
+                {completedState.isEncrypted && (
+                  <span className="inline-status e2ee">
+                    <Lock size={12} /> End-to-end encrypted
+                  </span>
+                )}
               </div>
-              <div>
-                <span style={{ color: 'var(--fg-muted)' }}>Timestamp: </span>
-                <span>{new Date(completedState.submittedAt).toLocaleString()}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5 }}>
+                <div>
+                  <span style={{ color: 'var(--fg-muted)' }}>Reference ID: </span>
+                  <code className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                    {completedState.submissionId}
+                  </code>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--fg-muted)' }}>Timestamp: </span>
+                  <span className="tabular-nums">
+                    {new Date(completedState.submittedAt).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-outline btn-xs" onClick={downloadReceipt}>
+                  <Download size={13} /> Download receipt
+                </button>
+                {!isPreviewMode && settings?.enableStatusTracker !== false && (
+                  <a
+                    href={`/track/${completedState.submissionId}`}
+                    className="btn btn-outline btn-xs"
+                  >
+                    <ExternalLink size={13} /> Track status
+                  </a>
+                )}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-outline btn-xs" onClick={downloadReceipt}>
-                <Download size={12} /> Download receipt
-              </button>
-              {!isPreviewMode && settings?.enableStatusTracker !== false && (
-                <a
-                  href={`/track/${completedState.submissionId}`}
-                  className="btn btn-outline btn-xs"
-                >
-                  <ExternalLink size={12} /> Track status
-                </a>
-              )}
-            </div>
-          </div>
-        )}
+          )}
 
-        {isPreviewMode && (
-          <div style={{ marginTop: 24 }}>
-            <button type="button" className="btn btn-outline" onClick={resetPreview}>
-              <RotateCcw size={13} /> Restart preview
-            </button>
-          </div>
-        )}
+          {isPreviewMode && (
+            <div style={{ marginTop: 26 }}>
+              <button type="button" className="btn btn-outline" onClick={resetPreview}>
+                <RotateCcw size={14} /> Restart preview
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -988,143 +987,134 @@ export default function RespondentRuntime({
         </div>
       )}
 
-      <div className="tally-page">
-        {/* Minimalist Preview Bar (only in Studio Preview tab) */}
-        {isPreviewMode && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              paddingBottom: 16,
-              marginBottom: 28,
-              borderBottom: '1px solid var(--border-subtle)',
-              fontSize: 12.5,
-              color: 'var(--fg-muted)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="pill-status">Preview</span>
-              <input
-                type="text"
-                aria-label="Simulated URL query parameters"
-                className="compact-input"
-                style={{ width: 210, fontFamily: 'var(--font-mono)', fontSize: 11.5 }}
-                value={simulatedQueryStr}
-                onChange={(e) => setSimulatedQueryStr(e.target.value)}
-                placeholder="?utm_source=demo"
-              />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {Object.entries(runtime.calculatedValues).map(([cfUuid, cfVal]) => (
-                <span key={cfUuid} className="kbd-hint">
-                  {runtime.calculatedNames[cfUuid]}={String(cfVal)}
+      <div className="porcelain-stage">
+        <div className="tally-page">
+          {/* Minimalist Preview Bar (only in Studio Preview tab) */}
+          {isPreviewMode && (
+            <div className="doc-meta-strip">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 220px' }}>
+                <span className="inline-status" style={{ fontWeight: 600, color: 'var(--fg)' }}>
+                  Live preview
                 </span>
-              ))}
-              <button type="button" className="btn btn-ghost btn-xs" onClick={resetPreview}>
-                <RotateCcw size={12} /> Reset
-              </button>
-            </div>
-          </div>
-        )}
-
-        <form
-          id={`respondent-form-${formId || 'preview'}`}
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            advanceOrSubmit(false);
-          }}
-        >
-          <div className="runtime-rows">
-            {activePage?.rows.map((row) => (
-              <div
-                key={row.rowId}
-                className={`runtime-row ${row.isMultiColumn ? 'is-multicol' : ''}`}
-              >
-                {row.columns.map((col) => (
-                  <div
-                    key={col.columnId}
-                    className="runtime-col"
-                    style={{ width: `${col.ratio}%` }}
-                  >
-                    {col.units.map((u) => renderUnit(u))}
-                  </div>
-                ))}
+                <span className="meta-sep">·</span>
+                <input
+                  type="text"
+                  aria-label="Simulated URL query parameters"
+                  className="compact-input"
+                  style={{ flex: '1 1 180px', maxWidth: 240, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                  value={simulatedQueryStr}
+                  onChange={(e) => setSimulatedQueryStr(e.target.value)}
+                  placeholder="?utm_source=demo"
+                />
               </div>
-            ))}
-          </div>
-
-          {submitServerError && (
-            <div className="isiform-validation-error" role="alert" style={{ marginTop: 16 }}>
-              <AlertCircle size={14} />
-              <span>{submitServerError}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {Object.entries(runtime.calculatedValues).map(([cfUuid, cfVal]) => (
+                  <span key={cfUuid} className="kbd-hint">
+                    {runtime.calculatedNames[cfUuid]}={String(cfVal)}
+                  </span>
+                ))}
+                <button type="button" className="btn btn-ghost btn-xs" onClick={resetPreview}>
+                  <RotateCcw size={13} /> Reset
+                </button>
+              </div>
             </div>
           )}
 
-          <div
-            style={{
-              marginTop: 32,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
+          <form
+            id={`respondent-form-${formId || 'preview'}`}
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              advanceOrSubmit(false);
             }}
           >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-              {pageHistory.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-lg"
-                  onClick={handleBackNavigation}
+            <div className="runtime-rows">
+              {activePage?.rows.map((row) => (
+                <div
+                  key={row.rowId}
+                  className={`runtime-row ${row.isMultiColumn ? 'is-multicol' : ''}`}
                 >
-                  <ArrowLeft size={15} /> Back
-                </button>
-              )}
-
-              {runtime.completionDisabled ? (
-                <span className="pill-status">Submission disabled for selected answers</span>
-              ) : (
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-lg"
-                  style={{ background: settings?.accentColor || undefined }}
-                  disabled={submitting}
-                >
-                  <span>{submitting ? 'Submitting...' : primaryButtonLabel}</span>
-                  <ArrowRight size={15} />
-                </button>
-              )}
-
-              {isPreviewMode && showPreviewEscapeHatch && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => advanceOrSubmit(true)}
-                >
-                  Continue anyway
-                </button>
-              )}
+                  {row.columns.map((col) => (
+                    <div
+                      key={col.columnId}
+                      className="runtime-col"
+                      style={{ width: `${col.ratio}%` }}
+                    >
+                      {col.units.map((u) => renderUnit(u))}
+                    </div>
+                  ))}
+                </div>
+              ))}
             </div>
 
-            {settings?.e2eeEnabled && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: 12,
-                  color: 'var(--fg-muted)',
-                }}
-              >
-                <Lock size={12} /> End-to-end encrypted
-              </span>
+            {submitServerError && (
+              <div className="isiform-validation-error" role="alert" style={{ marginTop: 18 }}>
+                <AlertCircle size={14} />
+                <span>{submitServerError}</span>
+              </div>
             )}
-          </div>
-        </form>
+
+            <div
+              style={{
+                marginTop: 34,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {pageHistory.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-lg"
+                    onClick={handleBackNavigation}
+                  >
+                    <ArrowLeft size={16} /> Back
+                  </button>
+                )}
+
+                {runtime.completionDisabled ? (
+                  <span className="inline-status" style={{ color: 'var(--fg-muted)' }}>
+                    Submission disabled for selected answers
+                  </span>
+                ) : (
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-lg"
+                    style={{
+                      background:
+                        settings?.accentColor && settings.accentColor !== '#111111'
+                          ? settings.accentColor
+                          : undefined,
+                    }}
+                    disabled={submitting}
+                  >
+                    <span>{submitting ? 'Submitting...' : primaryButtonLabel}</span>
+                    <ArrowRight size={16} />
+                  </button>
+                )}
+
+                {isPreviewMode && showPreviewEscapeHatch && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => advanceOrSubmit(true)}
+                  >
+                    Continue anyway
+                  </button>
+                )}
+              </div>
+
+              {settings?.e2eeEnabled && (
+                <span className="inline-status e2ee" style={{ fontSize: 12 }}>
+                  <Lock size={12} /> End-to-end encrypted
+                </span>
+              )}
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );

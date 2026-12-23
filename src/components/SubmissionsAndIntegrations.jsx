@@ -130,10 +130,8 @@ export function SubmissionsPanel({
       <div className="clean-section">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
-              Responses
-            </h1>
-            <p style={{ margin: '4px 0 0', fontSize: 13.5, color: 'var(--fg-muted)' }}>
+            <h1 className="page-heading">Responses</h1>
+            <p className="tabular-nums" style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--fg-muted)' }}>
               {submissions.length} {submissions.length === 1 ? 'submission' : 'submissions'} · keyed by stable <code className="kbd-hint">questionId</code>
             </p>
           </div>
@@ -151,33 +149,34 @@ export function SubmissionsPanel({
         {(hasEncryptedRows || form.settings?.e2eeEnabled) && (
           <div
             style={{
-              padding: '12px 14px',
+              padding: '16px 18px',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--border)',
-              background: 'var(--bg-subtle)',
+              background: 'var(--bg)',
+              boxShadow: 'var(--shadow-prism-soft)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
+              gap: 12,
               flexWrap: 'wrap',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, flex: '1 1 260px' }}>
               {Object.keys(decryptedBySubId).length > 0 ? (
-                <Unlock size={15} color="var(--success)" />
+                <Unlock size={16} color="var(--success)" style={{ flexShrink: 0 }} />
               ) : (
-                <Lock size={15} />
+                <Lock size={16} style={{ flexShrink: 0 }} />
               )}
               <span>
                 <strong>Storage Mode (E2EE):</strong> Paste or upload your secret key to decrypt responses locally in your browser.
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: '1 1 260px', justifyContent: 'flex-end' }}>
               <input
                 type="password"
                 aria-label="Form secret key"
                 className="compact-input"
-                style={{ width: 220, fontFamily: 'var(--font-mono)' }}
+                style={{ flex: '1 1 180px', minWidth: 160, fontFamily: 'var(--font-mono)' }}
                 placeholder="isiform_sk_..."
                 value={secretKeyInput}
                 onChange={(e) => setSecretKeyInput(e.target.value)}
@@ -196,7 +195,7 @@ export function SubmissionsPanel({
               </label>
             </div>
             {decryptError && (
-              <div style={{ width: '100%', fontSize: 12, color: 'var(--danger)' }}>
+              <div style={{ width: '100%', fontSize: 12.5, color: 'var(--danger)' }}>
                 {decryptError}
               </div>
             )}
@@ -204,7 +203,17 @@ export function SubmissionsPanel({
         )}
 
         {submissions.length === 0 ? (
-          <div style={{ padding: '44px 20px', textAlign: 'center', color: 'var(--fg-muted)', border: '1px dashed var(--border)', borderRadius: 'var(--radius-md)' }}>
+          <div
+            style={{
+              padding: '52px 24px',
+              textAlign: 'center',
+              color: 'var(--fg-muted)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-lg)',
+              background: 'var(--bg)',
+              boxShadow: 'var(--shadow-prism-soft)',
+            }}
+          >
             No submissions yet. Publish your form to start collecting responses.
           </div>
         ) : (
@@ -233,10 +242,10 @@ export function SubmissionsPanel({
                   return (
                     <tr key={sub.id}>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 600 }}>
+                        <div className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, fontWeight: 600 }}>
                           {sub.id}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                        <div className="tabular-nums" style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
                           {new Date(sub.submittedAt).toLocaleDateString()}
                         </div>
                       </td>
@@ -256,9 +265,9 @@ export function SubmissionsPanel({
                       {questions.map((q) => {
                         if (rowInfo.encrypted) {
                           return (
-                            <td key={q.id} style={{ color: 'var(--fg-muted)' }}>
-                              <span className="pill-status e2ee">
-                                <Lock size={10} /> Encrypted
+                            <td key={q.id}>
+                              <span className="inline-status e2ee" style={{ fontSize: 12 }}>
+                                <Lock size={11} /> Encrypted
                               </span>
                             </td>
                           );
@@ -370,16 +379,21 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
   return (
     <div className="clean-view">
       <div className="clean-section">
-        <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
-          Share form
-        </h1>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div>
+          <h1 className="page-heading" style={{ marginBottom: 6 }}>
+            Share form
+          </h1>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
+            Distribute your live form link, generate prefilled URLs, or embed anywhere.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="text"
             readOnly
             aria-label="Shareable respondent link"
             className="tally-field-box"
-            style={{ maxWidth: 440, fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
+            style={{ flex: '1 1 280px', maxWidth: 480, fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
             value={shareUrl}
           />
           <button type="button" className="btn btn-outline" onClick={() => copy('url', shareUrl)}>
@@ -402,18 +416,18 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
       {/* FormSG URL Prefill + Tamper-Lock Link Generator */}
       <div className="clean-section">
         <div>
-          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px' }}>
+          <h2 className="section-heading" style={{ marginBottom: 4 }}>
             Prefilled & locked link generator
           </h2>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
             Pre-populate respondent fields via URL parameters and optionally lock them read-only.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <select
             aria-label="Question to prefill"
             className="tally-field-box"
-            style={{ maxWidth: 220 }}
+            style={{ flex: '1 1 200px', maxWidth: 260 }}
             value={prefillQid}
             onChange={(e) => setPrefillQid(e.target.value)}
           >
@@ -430,12 +444,12 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
             type="text"
             aria-label="Prefill value"
             className="tally-field-box"
-            style={{ maxWidth: 220 }}
+            style={{ flex: '1 1 200px', maxWidth: 260 }}
             placeholder="Prefilled value..."
             value={prefillVal}
             onChange={(e) => setPrefillVal(e.target.value)}
           />
-          <label style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <label style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 40 }}>
             <input
               type="checkbox"
               checked={prefillLock}
@@ -444,13 +458,13 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
             Lock field (read-only)
           </label>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="text"
             readOnly
             aria-label="Generated prefilled URL"
             className="tally-field-box"
-            style={{ maxWidth: 440, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            style={{ flex: '1 1 280px', maxWidth: 480, fontFamily: 'var(--font-mono)', fontSize: 12 }}
             value={prefilledUrl}
           />
           <button
@@ -465,14 +479,14 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
       </div>
 
       <div className="clean-section">
-        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Embed iframe</h2>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <h2 className="section-heading">Embed iframe</h2>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="text"
             readOnly
             aria-label="Embed snippet"
             className="tally-field-box"
-            style={{ maxWidth: 440, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            style={{ flex: '1 1 280px', maxWidth: 480, fontFamily: 'var(--font-mono)', fontSize: 12 }}
             value={embedSnippet}
           />
           <button
@@ -550,13 +564,13 @@ export function SettingsAndWebhooksPanel({
       <div className="clean-section">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ maxWidth: 560 }}>
-            <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 6px' }}>
+            <h1 className="page-heading" style={{ marginBottom: 6 }}>
               Settings & Integrations
             </h1>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: '16px 0 4px', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <KeyRound size={16} /> End-to-End Encrypted Storage Mode
+            <h2 className="section-heading" style={{ margin: '18px 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <KeyRound size={17} /> End-to-End Encrypted Storage Mode
             </h2>
-            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
               Inspired by FormSG Storage Mode: respondent browsers encrypt answers with an asymmetric ECDH P-256 public key before submission. Only your downloaded secret key can decrypt responses.
             </p>
           </div>
@@ -567,22 +581,14 @@ export function SettingsAndWebhooksPanel({
             </button>
           ) : (
             <button type="button" className="btn btn-primary" onClick={enableE2eeMode}>
-              <Lock size={13} /> Enable E2EE & download key
+              <Lock size={14} /> Enable E2EE & download key
             </button>
           )}
         </div>
 
         {generatedSecretKey && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border)',
-              background: 'var(--bg-subtle)',
-              fontSize: 12.5,
-            }}
-          >
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>
+          <div className="receipt-box" style={{ marginTop: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>
               Save your secret key — we never store a copy on the server:
             </div>
             <code
@@ -590,10 +596,11 @@ export function SettingsAndWebhooksPanel({
                 display: 'block',
                 wordBreak: 'break-all',
                 fontFamily: 'var(--font-mono)',
-                padding: 8,
-                background: 'var(--bg)',
+                fontSize: 12.5,
+                padding: 12,
+                background: 'var(--bg-subtle)',
                 border: '1px solid var(--border)',
-                borderRadius: 4,
+                borderRadius: 'var(--radius-xs)',
               }}
             >
               {generatedSecretKey}
@@ -604,7 +611,7 @@ export function SettingsAndWebhooksPanel({
 
       {/* Form Controls */}
       <div className="clean-section">
-        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Access & receipts</h2>
+        <h2 className="section-heading">Access & receipts</h2>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5 }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -699,20 +706,20 @@ export function SettingsAndWebhooksPanel({
       {/* Signed Webhooks */}
       <div className="clean-section">
         <div>
-          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px' }}>Signed webhooks</h2>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
+          <h2 className="section-heading" style={{ marginBottom: 4 }}>Signed webhooks</h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
             Dispatches <code className="kbd-hint">FORM_RESPONSE</code> payloads signed with{' '}
             <code className="kbd-hint">X-Isiform-Signature</code> (HMAC-SHA256).
           </p>
         </div>
 
-        <form onSubmit={handleAddWebhook} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <form onSubmit={handleAddWebhook} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <input
             type="url"
             required
             aria-label="Webhook URL"
             className="tally-field-box"
-            style={{ maxWidth: 320 }}
+            style={{ flex: '1 1 240px', maxWidth: 360 }}
             placeholder="https://hooks.example.com/isiform"
             value={whUrl}
             onChange={(e) => setWhUrl(e.target.value)}
@@ -721,7 +728,7 @@ export function SettingsAndWebhooksPanel({
             type="text"
             aria-label="Webhook label"
             className="tally-field-box"
-            style={{ maxWidth: 200 }}
+            style={{ flex: '1 1 160px', maxWidth: 220 }}
             placeholder="Label (optional)"
             value={whDesc}
             onChange={(e) => setWhDesc(e.target.value)}
@@ -731,7 +738,7 @@ export function SettingsAndWebhooksPanel({
           </button>
         </form>
 
-        {testNotice && <div style={{ fontSize: 12.5, color: 'var(--fg-secondary)' }}>{testNotice}</div>}
+        {testNotice && <div style={{ fontSize: 13, color: 'var(--fg-secondary)' }}>{testNotice}</div>}
 
         {webhooks.length > 0 && (
           <div className="clean-table-wrap">
@@ -748,8 +755,8 @@ export function SettingsAndWebhooksPanel({
                 {webhooks.map((wh) => (
                   <tr key={wh.id}>
                     <td>
-                      <div style={{ fontWeight: 500 }}>{wh.description}</div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                      <div style={{ fontWeight: 600 }}>{wh.description}</div>
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--fg-muted)' }}>
                         {wh.url}
                       </div>
                     </td>
@@ -757,8 +764,8 @@ export function SettingsAndWebhooksPanel({
                       <span className="kbd-hint">{wh.signingLabel}</span>
                     </td>
                     <td>
-                      <span className={`pill-status ${wh.lastDeliveryStatus === 'delivered' ? 'live' : ''}`}>
-                        {wh.lastDeliveryStatus || 'idle'} ({wh.deliveryCount || 0})
+                      <span className={`inline-status tabular-nums ${wh.lastDeliveryStatus === 'delivered' ? 'live' : ''}`}>
+                        {wh.lastDeliveryStatus || 'idle'} · {wh.deliveryCount || 0}
                       </span>
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>

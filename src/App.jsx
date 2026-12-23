@@ -19,6 +19,16 @@ import {
   Trash2,
   Lock,
   X,
+  PenLine,
+  Eye,
+  Inbox,
+  Share2,
+  MoreHorizontal,
+  SlidersHorizontal,
+  LayoutGrid,
+  Save,
+  ArrowRight,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   auth,
@@ -85,55 +95,73 @@ function PublicStatusTrackerRoute({ submissionId }) {
   }, [submissionId]);
 
   return (
-    <main className="tally-page">
-      {loading ? (
-        <p style={{ color: 'var(--fg-muted)' }}>Checking reference...</p>
-      ) : errorMsg || !record ? (
-        <div>
-          <h1 style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 8px' }}>
-            Reference unavailable
-          </h1>
-          <p style={{ color: 'var(--fg-secondary)' }}>{errorMsg}</p>
-        </div>
-      ) : (
-        <div>
-          <span className={`pill-status ${record.workflowStatus === 'Approved' ? 'live' : ''}`}>
-            {record.workflowStatus}
-          </span>
-          <h1 style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.03em', margin: '12px 0 6px' }}>
-            {record.formTitle}
-          </h1>
-          <div className="receipt-box">
-            <div style={{ fontSize: 13.5, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div>
-                <span style={{ color: 'var(--fg-muted)' }}>Reference ID: </span>
-                <code style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-                  {record.submissionId}
-                </code>
-              </div>
-              <div>
-                <span style={{ color: 'var(--fg-muted)' }}>Current status: </span>
-                <strong>{record.workflowStatus}</strong>
-              </div>
-              <div>
-                <span style={{ color: 'var(--fg-muted)' }}>Submitted: </span>
-                <span>{new Date(record.submittedAt).toLocaleString()}</span>
-              </div>
-              <div>
-                <span style={{ color: 'var(--fg-muted)' }}>Last updated: </span>
-                <span>{new Date(record.updatedAt).toLocaleString()}</span>
-              </div>
-              {record.statusNote && (
-                <div>
-                  <span style={{ color: 'var(--fg-muted)' }}>Reviewer note: </span>
-                  <span>{record.statusNote}</span>
-                </div>
-              )}
+    <div className="zen-shell">
+      <main className="zen-main porcelain-stage">
+        <div className="tally-page">
+          {loading ? (
+            <p style={{ color: 'var(--fg-muted)', margin: 0 }}>Checking reference...</p>
+          ) : errorMsg || !record ? (
+            <div>
+              <h1 className="page-heading" style={{ marginBottom: 8 }}>
+                Reference unavailable
+              </h1>
+              <p style={{ color: 'var(--fg-secondary)', margin: 0 }}>{errorMsg}</p>
             </div>
-          </div>
+          ) : (
+            <div>
+              <div className="meta-inline-list" style={{ marginBottom: 12 }}>
+                <span
+                  className={`inline-status ${record.workflowStatus === 'Approved' ? 'live' : ''}`}
+                >
+                  {record.workflowStatus === 'Approved' && <CheckCircle2 size={14} />}
+                  {record.workflowStatus}
+                </span>
+                <span className="meta-sep">·</span>
+                <span>Submission status</span>
+              </div>
+              <h1 className="page-heading" style={{ marginBottom: 6 }}>
+                {record.formTitle}
+              </h1>
+              <div className="receipt-box">
+                <div style={{ fontSize: 13.5, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div>
+                    <span style={{ color: 'var(--fg-muted)' }}>Reference ID: </span>
+                    <code
+                      className="tabular-nums"
+                      style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}
+                    >
+                      {record.submissionId}
+                    </code>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--fg-muted)' }}>Current status: </span>
+                    <strong>{record.workflowStatus}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--fg-muted)' }}>Submitted: </span>
+                    <span className="tabular-nums">
+                      {new Date(record.submittedAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--fg-muted)' }}>Last updated: </span>
+                    <span className="tabular-nums">
+                      {new Date(record.updatedAt).toLocaleString()}
+                    </span>
+                  </div>
+                  {record.statusNote && (
+                    <div>
+                      <span style={{ color: 'var(--fg-muted)' }}>Reviewer note: </span>
+                      <span>{record.statusNote}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-    </main>
+      </main>
+    </div>
   );
 }
 
@@ -189,52 +217,66 @@ function PublicRespondentRoute({ formId }) {
 
   if (loading) {
     return (
-      <main className="tally-page">
-        <p style={{ color: 'var(--fg-muted)' }}>Loading...</p>
-      </main>
+      <div className="zen-shell">
+        <main className="zen-main porcelain-stage">
+          <div className="tally-page">
+            <p style={{ color: 'var(--fg-muted)', margin: 0 }}>Loading form...</p>
+          </div>
+        </main>
+      </div>
     );
   }
 
   if (errorMsg || !publicForm) {
     return (
-      <main className="tally-page">
-        <h1 style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.03em', margin: '0 0 8px' }}>
-          Form not found
-        </h1>
-        <p style={{ color: 'var(--fg-secondary)', margin: '0 0 20px' }}>{errorMsg}</p>
-        <a href="/" className="btn btn-outline">
-          Create a form with isiform
-        </a>
-      </main>
+      <div className="zen-shell">
+        <main className="zen-main porcelain-stage">
+          <div className="tally-page">
+            <h1 className="page-heading" style={{ marginBottom: 10 }}>
+              Form not found
+            </h1>
+            <p style={{ color: 'var(--fg-secondary)', margin: '0 0 24px' }}>{errorMsg}</p>
+            <a href="/" className="btn btn-outline">
+              Create a form with isiform
+            </a>
+          </div>
+        </main>
+      </div>
     );
   }
 
   if (publicForm.isClosed) {
     return (
-      <main className="tally-page">
-        <h1 style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.03em', margin: '0 0 8px' }}>
-          {publicForm.title}
-        </h1>
-        <p style={{ color: 'var(--fg-secondary)' }}>
-          {publicForm.closedMessage || 'This form is closed to new responses.'}
-        </p>
-      </main>
+      <div className="zen-shell">
+        <main className="zen-main porcelain-stage">
+          <div className="tally-page">
+            <h1 className="page-heading" style={{ marginBottom: 10 }}>
+              {publicForm.title}
+            </h1>
+            <p style={{ color: 'var(--fg-secondary)', margin: 0 }}>
+              {publicForm.closedMessage || 'This form is closed to new responses.'}
+            </p>
+          </div>
+        </main>
+      </div>
     );
   }
 
   return (
-    <main>
-      <RespondentRuntime
-        formId={publicForm.id}
-        title={publicForm.title}
-        blocks={publicForm.blocks}
-        questions={publicForm.questions || []}
-        settings={publicForm.settings}
-        isPreviewMode={false}
-        initialQueryParams={queryParams}
-        onSubmitLiveResponse={handleSubmitLiveResponse}
-      />
-    </main>
+    <div className="zen-shell">
+      <main className="zen-main">
+        <RespondentRuntime
+          formId={publicForm.id}
+          title={publicForm.title}
+          blocks={publicForm.blocks}
+          questions={publicForm.questions || []}
+          settings={publicForm.settings}
+          isPreviewMode={false}
+          initialQueryParams={queryParams}
+          onSubmitLiveResponse={handleSubmitLiveResponse}
+        />
+      </main>
+    </div>
   );
 }
 
@@ -274,6 +316,7 @@ export default function App() {
 function StudioWorkspace() {
   const [user, setUser] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [standalonePromptUrl, setStandalonePromptUrl] = useState(
     isEmbeddedIframe() ? getStandaloneBrowserUrl() : ''
   );
@@ -286,6 +329,17 @@ function StudioWorkspace() {
   const [workingForm, setWorkingForm] = useState(() => makeUnsavedWorkingForm());
   const [activeTab, setActiveTab] = useState('editor'); // 'editor' | 'preview' | 'submissions' | 'share' | 'settings' | 'templates'
   const [busyAction, setBusyAction] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setMobileMoreOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -658,118 +712,107 @@ function StudioWorkspace() {
 
   const isPersistedInList = cloudForms.some((f) => f.id === workingForm.id);
 
+  const isPublishedSynced = workingForm.status === 'PUBLISHED' && !workingForm.hasDraftBlocks;
+  const isMoreTabActive = activeTab === 'settings' || activeTab === 'templates';
+
   return (
-    <div>
-      {/* Minimalist 48px Tally Top Header */}
+    <div className="zen-shell">
+      {/* 3-Zone Porcelain Header (Desktop) / Compact 52px Bar (Mobile) */}
       <header className="tally-topbar">
-        <div className="topbar-left">
+        <div className="topbar-zone-left">
           <button
             type="button"
             className="icon-btn"
             title="Workspace forms"
             aria-label="Open workspace forms drawer"
-            onClick={() => setDrawerOpen(true)}
+            onClick={() => {
+              setMobileMoreOpen(false);
+              setDrawerOpen(true);
+            }}
           >
-            <PanelLeft size={16} />
+            <PanelLeft size={18} />
           </button>
 
-          <a href="/" className="brand-btn">
-            <span className="brand-dot">i</span>
-            <span>isiform</span>
+          <a href="/" className="brand-btn" aria-label="isiform home">
+            <span className="brand-prism-mark">i</span>
+            <span className="brand-wordmark-text">isiform</span>
           </a>
 
-          <span className="breadcrumb-sep">/</span>
-          <span className="breadcrumb-title">{workingForm.title || 'Untitled'}</span>
-
-          {workingForm.status === 'PUBLISHED' && !workingForm.hasDraftBlocks ? (
-            <span className="pill-status live">Published</span>
-          ) : (
-            <span className="pill-status">Draft</span>
-          )}
-
-          {workingForm.settings?.e2eeEnabled && (
-            <span className="pill-status e2ee" title="End-to-End Encrypted Storage Mode">
-              <Lock size={10} /> E2EE
-            </span>
-          )}
+          <span className="mobile-topbar-title">{workingForm.title || 'Untitled form'}</span>
         </div>
 
-        <div className="topbar-right">
-          {toastMsg && (
-            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--fg-secondary)', marginRight: 6 }}>
-              {toastMsg}
-            </span>
-          )}
+        <nav className="topbar-zone-center" aria-label="Editor navigation">
+          <button
+            type="button"
+            id="tab-editor"
+            className={`nav-link ${activeTab === 'editor' ? 'active' : ''}`}
+            onClick={() => setActiveTab('editor')}
+          >
+            Build
+          </button>
+          <button
+            type="button"
+            id="tab-preview"
+            className={`nav-link ${activeTab === 'preview' ? 'active' : ''}`}
+            onClick={() => setActiveTab('preview')}
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            id="tab-submissions"
+            className={`nav-link ${activeTab === 'submissions' ? 'active' : ''}`}
+            onClick={() => setActiveTab('submissions')}
+          >
+            <span>Responses</span>
+            {formSubmissions.length > 0 && (
+              <span className="nav-count">{formSubmissions.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            id="tab-share"
+            className={`nav-link ${activeTab === 'share' ? 'active' : ''}`}
+            onClick={() => setActiveTab('share')}
+          >
+            Share
+          </button>
+          <button
+            type="button"
+            id="tab-settings"
+            className={`nav-link ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            Settings
+          </button>
+          <button
+            type="button"
+            id="tab-templates"
+            className={`nav-link ${activeTab === 'templates' ? 'active' : ''}`}
+            onClick={() => setActiveTab('templates')}
+          >
+            Templates
+          </button>
+        </nav>
 
-          <nav style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} aria-label="Editor navigation">
-            <button
-              type="button"
-              id="tab-editor"
-              className={`nav-link ${activeTab === 'editor' ? 'active' : ''}`}
-              onClick={() => setActiveTab('editor')}
-            >
-              Build
-            </button>
-            <button
-              type="button"
-              id="tab-preview"
-              className={`nav-link ${activeTab === 'preview' ? 'active' : ''}`}
-              onClick={() => setActiveTab('preview')}
-            >
-              Preview
-            </button>
-            <button
-              type="button"
-              id="tab-submissions"
-              className={`nav-link ${activeTab === 'submissions' ? 'active' : ''}`}
-              onClick={() => setActiveTab('submissions')}
-            >
-              Responses{formSubmissions.length > 0 ? ` (${formSubmissions.length})` : ''}
-            </button>
-            <button
-              type="button"
-              id="tab-share"
-              className={`nav-link ${activeTab === 'share' ? 'active' : ''}`}
-              onClick={() => setActiveTab('share')}
-            >
-              Share
-            </button>
-            <button
-              type="button"
-              id="tab-settings"
-              className={`nav-link ${activeTab === 'settings' ? 'active' : ''}`}
-              onClick={() => setActiveTab('settings')}
-            >
-              Settings
-            </button>
-            <button
-              type="button"
-              id="tab-templates"
-              className={`nav-link ${activeTab === 'templates' ? 'active' : ''}`}
-              onClick={() => setActiveTab('templates')}
-            >
-              Templates
-            </button>
-          </nav>
-
-          <span className="topbar-divider" />
-
+        <div className="topbar-zone-right">
           {workingForm.status === 'PUBLISHED' && isPersistedInList && (
             <a
               href={`/r/${workingForm.id}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="icon-btn"
+              className="icon-btn desktop-only"
               title="Open live form"
+              aria-label="Open live form"
             >
-              <ExternalLink size={14} />
+              <ExternalLink size={16} />
             </a>
           )}
 
           <button
             type="button"
             id="btn-save-draft"
-            className="btn btn-ghost"
+            className="btn btn-ghost desktop-only"
             disabled={busyAction !== ''}
             onClick={handleSaveDraft}
           >
@@ -779,7 +822,7 @@ function StudioWorkspace() {
           <button
             type="button"
             id="btn-publish-form"
-            className="btn btn-primary"
+            className="btn btn-primary mobile-compact-cta"
             disabled={busyAction !== ''}
             onClick={handlePublishForm}
           >
@@ -792,16 +835,19 @@ function StudioWorkspace() {
       {standalonePromptUrl && !user && (
         <div
           style={{
-            padding: '8px 18px',
-            borderBottom: '1px solid var(--border-subtle)',
-            background: 'var(--bg-subtle)',
+            position: 'relative',
+            zIndex: 2,
+            padding: '6px 18px',
+            background: 'transparent',
             fontSize: 12.5,
             display: 'flex',
             justifyContent: 'center',
-            gap: 10,
+            flexWrap: 'wrap',
+            gap: '4px 10px',
+            textAlign: 'center',
           }}
         >
-          <span style={{ color: 'var(--fg-secondary)' }}>
+          <span style={{ color: 'var(--fg-muted)' }}>
             To save or publish with Google Sign-In:
           </span>
           <a
@@ -815,14 +861,16 @@ function StudioWorkspace() {
         </div>
       )}
 
-      {/* Slide-Over Workspace Drawer (Hidden by default so canvas is 100% clean white!) */}
+      {/* Slide-Over Workspace Drawer */}
       {drawerOpen && (
         <>
           <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />
           <aside className="workspace-drawer" aria-label="Workspace forms">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 700, fontSize: 14 }}>Workspace</span>
-              <div style={{ display: 'inline-flex', gap: 4 }}>
+              <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em' }}>
+                Workspace
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <button
                   type="button"
                   className="btn btn-outline btn-xs"
@@ -832,10 +880,15 @@ function StudioWorkspace() {
                     setDrawerOpen(false);
                   }}
                 >
-                  <Plus size={12} /> Blank
+                  <Plus size={13} /> Blank
                 </button>
-                <button type="button" className="icon-btn" onClick={() => setDrawerOpen(false)}>
-                  <X size={15} />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Close workspace drawer"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <X size={16} />
                 </button>
               </div>
             </div>
@@ -854,12 +907,14 @@ function StudioWorkspace() {
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {workingForm.title || 'Untitled'}
                   </span>
-                  <span className="pill-status">Draft</span>
+                  <span className="inline-status" style={{ fontSize: 11.5 }}>
+                    Draft
+                  </span>
                 </button>
               )}
 
               {cloudForms.map((f) => (
-                <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   <button
                     type="button"
                     className={`drawer-form-item ${workingForm.id === f.id ? 'active' : ''}`}
@@ -872,27 +927,47 @@ function StudioWorkspace() {
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {f.title || 'Untitled'}
                     </span>
+                    <span
+                      className={`inline-status ${f.status === 'PUBLISHED' ? 'live' : ''}`}
+                      style={{ fontSize: 11 }}
+                    >
+                      {f.status === 'PUBLISHED' ? 'Live' : 'Draft'}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    className="gutter-icon danger"
+                    className="icon-btn"
                     title="Delete form"
+                    aria-label={`Delete ${f.title || 'Untitled'}`}
                     onClick={() => handleDeleteForm(f.id)}
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={14} />
                   </button>
                 </div>
               ))}
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                type="button"
+                className="drawer-form-item"
+                onClick={() => {
+                  setActiveTab('templates');
+                  setDrawerOpen(false);
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <LayoutGrid size={15} /> Browse templates
+                </span>
+              </button>
+
               {user ? (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', fontSize: 12.5, color: 'var(--fg-secondary)' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {user.email || user.displayName}
                   </span>
                   <button type="button" className="icon-btn" title="Sign out" onClick={signOutUser}>
-                    <LogOut size={14} />
+                    <LogOut size={15} />
                   </button>
                 </div>
               ) : (
@@ -902,7 +977,7 @@ function StudioWorkspace() {
                   style={{ width: '100%' }}
                   onClick={ensureSignedInUser}
                 >
-                  <LogIn size={14} /> Sign in with Google
+                  <LogIn size={15} /> Sign in with Google
                 </button>
               )}
             </div>
@@ -910,11 +985,13 @@ function StudioWorkspace() {
         </>
       )}
 
-      {/* Main Pure White Viewport */}
-      <main>
+      {/* Main Porcelain Viewport */}
+      <main className="zen-main">
         {activeTab === 'editor' && (
           <BlockStreamEditor
             blocks={workingForm.blocks}
+            formStatusLabel={isPublishedSynced ? 'Published' : 'Draft'}
+            isPublishedLive={isPublishedSynced}
             e2eeEnabled={Boolean(workingForm.settings?.e2eeEnabled)}
             onChangeBlocks={handleBlocksChange}
             onOpenEncryptionSettings={() => setActiveTab('settings')}
@@ -969,11 +1046,11 @@ function StudioWorkspace() {
           <div className="clean-view">
             <div className="clean-section">
               <div>
-                <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 4px' }}>
+                <h1 className="page-heading" style={{ marginBottom: 6 }}>
                   Templates
                 </h1>
-                <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
-                  Minimalist document templates ready to customize.
+                <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
+                  Serene, ready-to-customize form blueprints with logic and encryption support.
                 </p>
               </div>
               <div className="template-list">
@@ -989,15 +1066,13 @@ function StudioWorkspace() {
                     }}
                   >
                     <div>
-                      <span className="pill-status" style={{ marginBottom: 10 }}>
-                        {tpl.category}
-                      </span>
-                      <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
-                        {tpl.name}
-                      </div>
-                      <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>{tpl.summary}</div>
+                      <div className="template-card-kicker">{tpl.category}</div>
+                      <div className="template-card-title">{tpl.name}</div>
+                      <div className="template-card-summary">{tpl.summary}</div>
                     </div>
-                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>Use template →</span>
+                    <span className="template-card-cta">
+                      Use template <ArrowRight size={14} />
+                    </span>
                   </button>
                 ))}
               </div>
@@ -1005,6 +1080,158 @@ function StudioWorkspace() {
           </div>
         )}
       </main>
+
+      {/* Mobile Fixed Bottom Navigation Dock (<= 768px) */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        <button
+          type="button"
+          className={`mobile-nav-item ${activeTab === 'editor' ? 'active' : ''}`}
+          onClick={() => {
+            setMobileMoreOpen(false);
+            setActiveTab('editor');
+          }}
+        >
+          <PenLine size={19} />
+          <span>Build</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-item ${activeTab === 'preview' ? 'active' : ''}`}
+          onClick={() => {
+            setMobileMoreOpen(false);
+            setActiveTab('preview');
+          }}
+        >
+          <Eye size={19} />
+          <span>Preview</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-item ${activeTab === 'submissions' ? 'active' : ''}`}
+          onClick={() => {
+            setMobileMoreOpen(false);
+            setActiveTab('submissions');
+          }}
+        >
+          <Inbox size={19} />
+          <span className="tabular-nums">
+            {formSubmissions.length > 0 ? `Inbox (${formSubmissions.length})` : 'Responses'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-item ${activeTab === 'share' ? 'active' : ''}`}
+          onClick={() => {
+            setMobileMoreOpen(false);
+            setActiveTab('share');
+          }}
+        >
+          <Share2 size={19} />
+          <span>Share</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-item ${mobileMoreOpen || isMoreTabActive ? 'active' : ''}`}
+          aria-expanded={mobileMoreOpen}
+          onClick={() => setMobileMoreOpen((prev) => !prev)}
+        >
+          <MoreHorizontal size={19} />
+          <span>More</span>
+        </button>
+      </nav>
+
+      {/* Frosted Mobile "More" Bottom Sheet */}
+      {mobileMoreOpen && (
+        <>
+          <div className="drawer-backdrop" onClick={() => setMobileMoreOpen(false)} />
+          <div className="mobile-more-sheet" role="dialog" aria-label="More workspace options">
+            <div className="mobile-sheet-handle" />
+            <div
+              className="meta-inline-list"
+              style={{ padding: '0 14px 8px', justifyContent: 'space-between' }}
+            >
+              <span>{workingForm.title || 'Untitled form'}</span>
+              <span className={isPublishedSynced ? 'meta-status-live' : 'meta-status-draft'}>
+                {isPublishedSynced ? 'Published' : 'Draft'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className={`mobile-sheet-row ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('settings');
+                setMobileMoreOpen(false);
+              }}
+            >
+              <span className="mobile-sheet-row-left">
+                <SlidersHorizontal size={18} />
+                <span>Settings & Webhooks</span>
+              </span>
+              {workingForm.settings?.e2eeEnabled && (
+                <span className="inline-status e2ee" style={{ fontSize: 12 }}>
+                  <Lock size={12} /> E2EE
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`mobile-sheet-row ${activeTab === 'templates' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('templates');
+                setMobileMoreOpen(false);
+              }}
+            >
+              <span className="mobile-sheet-row-left">
+                <LayoutGrid size={18} />
+                <span>Templates</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="mobile-sheet-row"
+              disabled={busyAction !== ''}
+              onClick={async () => {
+                setMobileMoreOpen(false);
+                await handleSaveDraft();
+              }}
+            >
+              <span className="mobile-sheet-row-left">
+                <Save size={18} />
+                <span>{busyAction === 'save' ? 'Saving draft...' : 'Save draft'}</span>
+              </span>
+            </button>
+
+            {workingForm.status === 'PUBLISHED' && isPersistedInList && (
+              <a
+                href={`/r/${workingForm.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-sheet-row"
+                onClick={() => setMobileMoreOpen(false)}
+              >
+                <span className="mobile-sheet-row-left">
+                  <ExternalLink size={18} />
+                  <span>Open live form</span>
+                </span>
+              </a>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Floating Prismatic Mist Toast */}
+      {toastMsg && (
+        <div className="zen-toast" role="status" aria-live="polite">
+          {toastMsg}
+        </div>
+      )}
     </div>
   );
 }
