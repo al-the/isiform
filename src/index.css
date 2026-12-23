@@ -1467,6 +1467,7 @@ body.isiform-reordering * {
 }
 
 .slash-search {
+  flex-shrink: 0;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
@@ -1483,11 +1484,14 @@ body.isiform-reordering * {
 }
 
 .slash-tabs {
+  flex-shrink: 0;
   display: flex;
+  align-items: center;
   gap: 4px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-subtle);
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
@@ -1515,7 +1519,10 @@ body.isiform-reordering * {
 }
 
 .slash-items {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 6px;
   display: flex;
   flex-direction: column;
