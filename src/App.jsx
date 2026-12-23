@@ -47,7 +47,6 @@ import {
   reconcileQuestions,
 } from '../shared/engine.js';
 import {
-  createEventRsvpTemplate,
   DEFAULT_FORM_SETTINGS,
   TEMPLATE_GALLERY,
 } from '../shared/templates.js';
@@ -299,7 +298,7 @@ function PublicRespondentRoute({ formId }) {
   );
 }
 
-function makeUnsavedWorkingForm(templateBuilder = createEventRsvpTemplate) {
+function makeUnsavedWorkingForm(templateBuilder = TEMPLATE_GALLERY[0].build) {
   const built = templateBuilder();
   const id = createShortId(6);
   const now = new Date().toISOString();
