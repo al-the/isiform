@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
@@ -334,6 +334,10 @@ export default function App() {
 function StudioWorkspace() {
   const [showLanding, setShowLanding] = useState(true);
   const [user, setUser] = useState(null);
+  const getIdToken = useCallback(async () => {
+    if (!user) return null;
+    return user.getIdToken();
+  }, [user]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [standalonePromptUrl, setStandalonePromptUrl] = useState(
@@ -1068,7 +1072,7 @@ function StudioWorkspace() {
             settings={workingForm.settings}
             questions={workingForm.questions}
             webhooks={formWebhooks}
-            getIdToken={signedInUser ? () => signedInUser.getIdToken() : null}
+            getIdToken={user ? getIdToken : null}
             onUpdateSettings={handleUpdateSettings}
             onToggleClosed={handleToggleClosed}
             onCreateWebhook={handleCreateWebhook}
