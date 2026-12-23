@@ -1,0 +1,2 @@
+# Single-page app fallback (Cloudflare Pages automatically routes /api/* via functions/ first)
+/* /index.html 200

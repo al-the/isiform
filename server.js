@@ -74,6 +74,16 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '512kb' }));
 
+// Resolve visitor IP behind Cloudflare Pages / Cloud Run proxies
+function getClientIp(req) {
+  const cfIp = req.get('cf-connecting-ip');
+  if (cfIp && typeof cfIp === 'string') {
+    const candidate = cfIp.split(',')[0].trim();
+    if (net.isIP(candidate)) return candidate;
+  }
+  return req.ip || 'unknown';
+}
+
 // Lightweight in-memory sliding-window per-IP rate limiter
 function createRateLimiter({ windowMs, max, keyFn }) {
   const buckets = new Map();
@@ -90,7 +100,7 @@ function createRateLimiter({ windowMs, max, keyFn }) {
   return (req, res, next) => {
     const now = Date.now();
     const cutoff = now - windowMs;
-    const key = keyFn ? keyFn(req) : req.ip || 'unknown';
+    const key = keyFn ? keyFn(req) : getClientIp(req);
     const recent = (buckets.get(key) || []).filter((t) => t > cutoff);
     if (recent.length >= max) {
       res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
@@ -109,7 +119,7 @@ const statsRateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
 const webhookTestRateLimit = createRateLimiter({
   windowMs: 60_000,
   max: 10,
-  keyFn: (req) => req.user?.uid || req.ip || 'unknown',
+  keyFn: (req) => req.user?.uid || getClientIp(req),
 });
 
 // Strict URL validator for completion redirects (blocks javascript:, data:, etc.)

@@ -78,6 +78,10 @@ npm run build
 npm start
 ```
 
+### 5. Deploy frontend on Cloudflare Pages (with Firebase backend)
+
+See **[docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md)** for hosting `dist/` on Cloudflare Pages (`isiform.dev`) with `functions/api/[[path]].js` proxying `/api/*` to the Cloud Run backend.
+
 ---
 
 ## Scripts
