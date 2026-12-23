@@ -783,7 +783,7 @@ function StudioWorkspace() {
             className={`nav-link ${activeTab === 'editor' ? 'active' : ''}`}
             onClick={() => setActiveTab('editor')}
           >
-            Build
+            Draft
           </button>
           <button
             type="button"
@@ -1127,7 +1127,7 @@ function StudioWorkspace() {
           }}
         >
           <PenLine size={19} />
-          <span>Build</span>
+          <span>Draft</span>
         </button>
 
         <button
