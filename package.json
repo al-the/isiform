@@ -2,6 +2,11 @@
   "name": "isiform",
   "version": "1.0.0",
   "description": "Minimalist open-source document-first form builder with branching logic, repeatable tables, and optional end-to-end encryption.",
+  "homepage": "https://isiform.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/al-the/isiform.git"
+  },
   "license": "MIT",
   "author": "Malim AI Labs Social Enterprise",
   "keywords": [

@@ -1,6 +1,6 @@
 # How to Use isiform — Complete First-Time User Guide
 
-Welcome to **isiform**, a minimalist document-first form builder. You write forms just like a clean document, then layer in branching logic, calculations, multi-column layouts, repeatable tables, receipts, and optional zero-knowledge end-to-end encryption whenever you need them.
+Welcome to **[isiform](https://isiform.dev)**, a minimalist document-first form builder. You write forms just like a clean document, then layer in branching logic, calculations, multi-column layouts, repeatable tables, receipts, and optional zero-knowledge end-to-end encryption whenever you need them.
 
 No account is required to start drafting — you only sign in with Google when you are ready to save to your workspace or publish a live link.
 
