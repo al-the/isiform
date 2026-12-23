@@ -12,7 +12,26 @@ This setup hosts the **isiform** frontend and `/api/*` proxy on **Cloudflare Pag
 
 ---
 
-## Option 1: Deploy via Cloudflare Dashboard (GitHub Auto-Deploy)
+## Option 1: Deploy via Cloudflare Workers Builds (Recommended)
+
+`wrangler.jsonc` and `worker/index.js` are preconfigured for **Workers with Static Assets** (`dist/` + SPA fallback + `/api/*` proxy to Cloud Run):
+
+1. Go to **Cloudflare Dashboard → Workers & Pages → Create → Connect to Git**.
+2. Select **`al-the/isiform`**.
+3. Use these settings:
+   - **Project name:** `isiform`
+   - **Build command:** `npm run build`
+   - **Deploy command:** `npx wrangler deploy`
+   - **Preview command:** `npx wrangler preview`
+4. Click **Deploy**.
+5. Once deployed, go to your Worker's **Settings → Domains & Routes → Add → Custom Domain**:
+   - Add **`isiform.dev`**
+   - Add **`www.isiform.dev`**
+6. Under **SSL/TLS → Overview** for the `isiform.dev` zone, set mode to **Full (strict)**.
+
+---
+
+## Option 2: Deploy via Cloudflare Pages (Legacy Git Integration)
 
 1. Go to **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
 2. Select the repository **`al-the/isiform`**.
