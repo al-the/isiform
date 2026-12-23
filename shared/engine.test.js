@@ -155,3 +155,26 @@ test('VO-06: Media embed URL normalization and phone/number bounds validation', 
   assert.equal(evaluateFieldValidity(numUnit, '5').valid, true);
 });
 
+test('VO-07: E2EE_V2 HKDF-SHA-256 + AES-GCM AAD round-trip and tamper rejection', async () => {
+  const { generateFormKeypair, encryptSubmissionPayload, decryptSubmissionPayload } = await import(
+    '../src/utils/e2ee.js'
+  );
+  const { publicKey, secretKey } = await generateFormKeypair();
+  const payload = { responses: [{ questionId: 'q1', answer: 'Confidential' }] };
+  const envelope = await encryptSubmissionPayload(publicKey, payload);
+
+  assert.equal(envelope.version, 'E2EE_V2');
+  assert.equal(envelope.algorithm, 'ECDH-P256-HKDF-AES256GCM');
+  assert.ok(envelope.salt && envelope.salt.length >= 16);
+
+  const decrypted = await decryptSubmissionPayload(secretKey, envelope);
+  assert.deepEqual(decrypted, payload);
+
+  // Tampering with envelope header must fail AES-GCM AAD verification
+  await assert.rejects(
+    () => decryptSubmissionPayload(secretKey, { ...envelope, algorithm: 'TAMPERED' }),
+    /./
+  );
+});
+
+

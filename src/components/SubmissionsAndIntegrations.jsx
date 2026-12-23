@@ -23,6 +23,28 @@ function parseSafe(jsonStr, fallback) {
   }
 }
 
+function isEncryptedEnvelope(parsed) {
+  return Boolean(
+    parsed &&
+      !Array.isArray(parsed) &&
+      (parsed.version === 'E2EE_V1' || parsed.version === 'E2EE_V2')
+  );
+}
+
+function sanitizeCsvCell(raw) {
+  const str = String(raw ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function escapeHtmlAttr(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function SubmissionsPanel({
   form,
   questions,
@@ -35,10 +57,9 @@ export function SubmissionsPanel({
   const [decryptedBySubId, setDecryptedBySubId] = useState({});
   const [decryptError, setDecryptError] = useState('');
 
-  const hasEncryptedRows = submissions.some((s) => {
-    const parsed = parseSafe(s.responsesJson, null);
-    return parsed && !Array.isArray(parsed) && parsed.version === 'E2EE_V1';
-  });
+  const hasEncryptedRows = submissions.some((s) =>
+    isEncryptedEnvelope(parseSafe(s.responsesJson, null))
+  );
 
   useEffect(() => {
     let active = true;
@@ -52,7 +73,7 @@ export function SubmissionsPanel({
       let failed = false;
       for (const sub of submissions) {
         const parsed = parseSafe(sub.responsesJson, null);
-        if (parsed && !Array.isArray(parsed) && parsed.version === 'E2EE_V1') {
+        if (isEncryptedEnvelope(parsed)) {
           try {
             const plain = await decryptSubmissionPayload(secretKeyInput.trim(), parsed);
             nextMap[sub.id] = plain.responses || [];
@@ -79,7 +100,7 @@ export function SubmissionsPanel({
   const getRowResponses = (sub) => {
     const parsed = parseSafe(sub.responsesJson, []);
     if (Array.isArray(parsed)) return { encrypted: false, responses: parsed };
-    if (parsed && parsed.version === 'E2EE_V1') {
+    if (isEncryptedEnvelope(parsed)) {
       if (decryptedBySubId[sub.id]) {
         return { encrypted: false, decrypted: true, responses: decryptedBySubId[sub.id] };
       }
@@ -114,7 +135,7 @@ export function SubmissionsPanel({
       ];
     });
     const csv = [headers, ...rows]
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .map((r) => r.map((cell) => sanitizeCsvCell(cell)).join(','))
       .join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -380,7 +401,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const shareUrl = `${origin}/r/${form.id}`;
-  const embedSnippet = `<iframe src="${shareUrl}" width="100%" height="640" frameborder="0" title="${form.title}"></iframe>`;
+  const embedSnippet = `<iframe src="${shareUrl}" width="100%" height="640" frameborder="0" title="${escapeHtmlAttr(form.title)}"></iframe>`;
 
   const prefilledUrl = (() => {
     if (!prefillQid || !prefillVal.trim()) return shareUrl;
@@ -568,9 +589,15 @@ export function SettingsAndWebhooksPanel({
 
   const handleAddWebhook = async (e) => {
     e.preventDefault();
-    if (!whUrl.trim()) return;
+    const cleaned = whUrl.trim();
+    if (!cleaned) return;
+    if (!cleaned.startsWith('https://')) {
+      setTestNotice('Webhook URLs must start with https://');
+      return;
+    }
+    setTestNotice('');
     await onCreateWebhook({
-      url: whUrl.trim(),
+      url: cleaned,
       description: whDesc.trim() || 'Webhook endpoint',
       signingLabel: `whsec_${createShortId(16)}`,
     });

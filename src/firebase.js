@@ -29,21 +29,10 @@ export function handleFirestoreError(error, operationType, path) {
     error: error instanceof Error ? error.message : String(error),
     operationType,
     path,
-    authInfo: {
-      userId: u?.uid ?? null,
-      email: u?.email ?? null,
-      emailVerified: u?.emailVerified ?? null,
-      isAnonymous: u?.isAnonymous ?? null,
-      tenantId: u?.tenantId ?? null,
-      providerInfo:
-        u?.providerData?.map((p) => ({
-          providerId: p.providerId,
-          email: p.email,
-        })) || [],
-    },
+    authenticated: Boolean(u),
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.error('Firestore Error:', errInfo);
+  throw new Error(errInfo.error);
 }
 
 export function getStandaloneBrowserUrl() {

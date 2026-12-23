@@ -363,8 +363,15 @@ export default function RespondentRuntime({
 
       const result = await onSubmitLiveResponse(payloadBody);
       if (result?.redirectUrl) {
-        window.location.href = result.redirectUrl;
-        return;
+        try {
+          const parsedRedirect = new URL(result.redirectUrl);
+          if (parsedRedirect.protocol === 'https:' || parsedRedirect.protocol === 'http:') {
+            window.location.href = parsedRedirect.toString();
+            return;
+          }
+        } catch {
+          // Ignore malformed redirect URL
+        }
       }
       setCompletedState({
         thankYouIndex: step.thankYouIndex ?? 0,
@@ -518,6 +525,8 @@ export default function RespondentRuntime({
               <iframe
                 src={media.src}
                 title={b.payload.caption || 'Embedded video'}
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                referrerPolicy="no-referrer"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
                 style={{
@@ -542,6 +551,8 @@ export default function RespondentRuntime({
             key={b.uuid}
             src={media.src}
             title="Embedded content"
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+            referrerPolicy="no-referrer"
             style={{
               width: '100%',
               height: Number(b.payload.height) || 320,

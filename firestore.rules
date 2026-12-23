@@ -43,7 +43,7 @@ rules_version = '2';
 //   - id: string (required, immutable, 1..64 chars, ^[a-zA-Z0-9_-]+$, must equal webhookId)
 //   - formId: string (required, immutable, 1..40 chars, ^[a-zA-Z0-9_-]+$, must reference an existing form owned by request.auth.uid)
 //   - ownerId: string (required, immutable, 1..128 chars, must equal request.auth.uid)
-//   - url: string (required, immutable, 8..500 chars, ^https://.+ or ^http://.+)
+//   - url: string (required, immutable, 8..500 chars, https:// only, rejects loopback/private/link-local/internal hosts)
 //   - description: string (required, immutable, 0..160 chars)
 //   - signingLabel: string (required, immutable, 1..128 chars)
 //   - isActive: bool (required, mutable by owner)
@@ -107,11 +107,22 @@ service cloud.firestore {
         && val.matches("^[a-zA-Z0-9_-]+$");
     }
 
-    function isValidHttpUrl(url, maxLen) {
+    function isDisallowedWebhookHost(lowerUrl) {
+      return lowerUrl.matches("^https://([a-z0-9-]+\\.)*(localhost|internal|local)(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://(0|10|127|22[4-9]|2[3-4][0-9]|25[0-5])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://(169\\.254|192\\.168)\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://172\\.(1[6-9]|2[0-9]|3[0-1])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://(0[0-7]+\\.[0-7.]+|0x[0-9a-f]+\\.(0x[0-9a-f]+|[0-9]+)(\\.(0x[0-9a-f]+|[0-9]+))*)(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://\\[(:|0|fc|fd|fe[89ab]|ff)[0-9a-f:]*\\](:[0-9]{1,5})?([/?#].*)?$");
+    }
+
+    function isValidHttpsWebhookUrl(url, maxLen) {
       return url is string
         && url.size() >= 8
         && url.size() <= maxLen
-        && (url.matches("^https://.+") || url.matches("^http://.+"));
+        && url.matches("^https://([a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+|\\[[0-9a-fA-F:]+\\])(:[0-9]{1,5})?([/?#][^\\s]*)?$")
+        && !isDisallowedWebhookHost(url.lower());
     }
 
     function isValidIsoDateString(dateStr) {
@@ -246,7 +257,7 @@ service cloud.firestore {
         && data.ownerId is string
         && data.ownerId.size() >= 1
         && data.ownerId.size() <= 128
-        && isValidHttpUrl(data.url, 500)
+        && isValidHttpsWebhookUrl(data.url, 500)
         && data.description is string
         && data.description.size() <= 160
         && data.signingLabel is string

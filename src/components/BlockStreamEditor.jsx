@@ -1314,6 +1314,8 @@ export default function BlockStreamEditor({
                       <iframe
                         src={media.src}
                         title={b0.payload?.caption || 'Embedded video'}
+                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                        referrerPolicy="no-referrer"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowFullScreen
                         style={{
@@ -1341,6 +1343,8 @@ export default function BlockStreamEditor({
                   <iframe
                     src={media.src}
                     title="Embedded webpage"
+                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                    referrerPolicy="no-referrer"
                     style={{
                       width: '100%',
                       height: Number(b0.payload?.height) || 320,
