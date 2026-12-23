@@ -197,17 +197,69 @@ Personalize headings, follow-up questions, and Thank You screens with live answe
 
 ![E2EE Storage Mode and Submission Tracking Lifecycle](docs/images/e2ee-and-workflow.svg)
 
-### Enabling End-to-End Encrypted Storage Mode (E2EE)
-1. Go to **Settings** (or click **`Enable E2EE`** in the Build strip).
-2. Click **Enable E2EE & download secret key**. Your browser generates an `ECDH P-256` keypair locally and downloads `isiform-secret-key-<formId>.txt`.
-3. **Store that `.txt` file safely.** Only the public key is saved to the form—the server never sees your secret key or plaintext responses.
-4. Click **Publish** so respondents receive the public key.
+### What is E2EE? (Explained Simply for Teachers)
 
-### Viewing, Decrypting & Managing Responses
-- Open the **Responses** tab to view all submissions keyed by stable `questionId` columns (renaming a question never breaks your table or CSV export).
-- For E2EE forms, paste your `isiform_sk_...` key or click **Load .txt key** to decrypt responses locally in your browser.
+**E2EE** stands for **End-to-End Encryption**.
+
+Think of your form like a **locked classroom suggestion box**:
+
+- **Normal form (E2EE off):** Students or parents hand you a written slip of paper. The website stores it safely behind a login, just like a school filing cabinet.
+- **E2EE form (E2EE on):** The moment a student or parent clicks **Submit**, their phone or computer automatically **locks their answers inside a sealed envelope** before sending it. Only **your** downloaded **secret key file** can open that envelope—not the internet, not hackers, and not even the people who run isiform.
+
+#### When should a teacher turn it on?
+Turn E2EE on whenever you are collecting sensitive information, such as:
+- Student wellbeing or **counseling check-ins**
+- Anonymous **bullying or safety reports**
+- **Parent consent / medical / allergy forms**
+- Staff feedback or **peer evaluations**
+
+For everyday forms (like an event RSVP, book order, or fun quiz), you can leave it off to keep things extra simple.
+
+---
+
+### How to Use E2EE (Step by Step)
+
+#### Step 1: Turn on E2EE and save your "key"
+1. While editing your form, click **`Enable E2EE`** in the toolbar (or open the **Settings** tab).
+2. Click **`Enable E2EE & download secret key`**.
+3. Your computer will automatically download a small text file named something like **`isiform-secret-key-abc123.txt`**.
+   - **Think of this file as the physical key to your locked box.**
+   - Save it somewhere safe that only you can access—for example, your personal **Google Drive / OneDrive** folder, a **password manager**, or a **backed-up USB drive**.
+   - *Do not* share it in a group chat or put it inside the form itself.
+4. Click **Publish**. Your form is now ready to share with students or parents! They don't need to install anything or do any extra steps—their answers are locked automatically when they hit **Submit**.
+
+> **Important:** Because nobody else has a copy of your key (not even isiform!), **a lost key cannot be reset or recovered**. If you lose the `.txt` file, locked answers cannot be opened again. Save a backup copy right away!
+
+#### Step 2: Open and read your responses
+1. Open your form and click the **Responses** tab.
+2. You'll see that the answers look locked until you unlock them.
+3. Click **`Load .txt key`** and pick the `isiform-secret-key-...txt` file you saved in Step 1 *(or paste the `isiform_sk_...` text from inside that file)*.
+4. All answers instantly unlock **right on your screen**—nothing is sent back to the server unlocked.
+5. Once unlocked, you can:
+   - Read every response clearly (drawn signatures even appear as neat little previews).
+   - Update each submission's status (`Submitted` → `Under Review` → `Approved` / `Action Required`).
+   - Click **Export CSV** to download a spreadsheet you can open in Excel or Google Sheets.
+
+#### Quick FAQ for Teachers
+- **Do my students or parents need a special app or password?**
+  No. They open your normal form link, fill it in, and click **Submit**. Everything locks behind the scenes automatically.
+- **Can I open responses from my home laptop and my school computer?**
+  Yes! Just keep a copy of the same `.txt` key file (for example, in your personal cloud drive) and load it on whichever computer you're using.
+- **Is it safe to share the `.txt` key with my co-teacher?**
+  Yes, **if** they are someone you trust to read all the responses—send it directly and securely (never publicly). Anyone with that key can unlock that form's answers.
+- **What happens if I refresh the page?**
+  For your safety, isiform doesn't permanently store your key. You'll simply click **Load .txt key** again next time you want to read responses.
+- **Does each form get its own key?**
+  Yes! Each E2EE form creates its own `.txt` key file (notice the form ID in the filename), so keeping them in a folder named `isiform Keys` makes them easy to find later.
+
+*(Under the hood, for IT staff: each key file uses modern `ECDH P-256` + `HKDF/SHA-256` + `AES-256-GCM` encryption directly in the browser, so plaintext answers and private keys never touch the server.)*
+
+---
+
+### Viewing & Managing Normal Responses
+- Open the **Responses** tab to view all submissions in clean columns (even if you rename a question later, your existing answers and CSV export stay properly lined up).
 - **Workflow Status Tracking:** Update any submission's status dropdown (`Submitted` → `Under Review` → `Approved` / `Action Required`).
-- **Export CSV:** Download all visible (or locally decrypted) submissions in one click. Drawn signatures render as clean inline thumbnails in the Responses table.
+- **Export CSV:** Download all visible (or locally unlocked) submissions in one click. Drawn signatures render as clean inline thumbnails in the Responses table.
 
 ### Respondent Receipts & `/track/:submissionId`
 - Unless disabled in **Settings**, every submitted response displays a **Submission receipt** with a unique Reference ID (`sub_...`), timestamp, **Download receipt** (`.txt`) button, and a **Track status** link (`/track/<submissionId>`).
