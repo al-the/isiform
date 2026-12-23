@@ -2500,30 +2500,11 @@ body.isiform-reordering * {
    Landing Published Counter, Multi-Target Logic Chips, & Upgraded Blocks
    ========================================================================= */
 .landing-published-counter {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid var(--border);
+  margin: 0;
   font-size: 12.5px;
-  color: var(--fg-secondary);
-  box-shadow: var(--shadow-prism-soft);
-}
-
-.landing-published-counter strong {
-  color: var(--fg);
-  font-weight: 600;
-}
-
-.landing-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--success, #16a34a);
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
-  flex-shrink: 0;
+  font-weight: 400;
+  color: var(--fg-muted);
+  letter-spacing: -0.005em;
 }
 
 .logic-targets-wrap {

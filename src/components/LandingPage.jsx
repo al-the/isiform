@@ -91,15 +91,10 @@ export default function LandingPage({ onStartDraft }) {
               <PenLine size={16} />
             </button>
             {publishedCount !== null && (
-              <div
-                className="landing-published-counter"
-                aria-live="polite"
-                title="Total live published forms on isiform"
-              >
-                <span className="landing-live-dot" aria-hidden="true" />
-                <strong className="tabular-nums">{publishedCount.toLocaleString()}</strong>
-                <span>{publishedCount === 1 ? 'published form' : 'published forms'}</span>
-              </div>
+              <p className="landing-published-counter" aria-live="polite">
+                <span className="tabular-nums">{publishedCount.toLocaleString()}</span>{' '}
+                {publishedCount === 1 ? 'form published so far' : 'forms published so far'}
+              </p>
             )}
           </div>
         </div>
