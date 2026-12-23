@@ -96,7 +96,7 @@ Type `/` to browse or search all **41 block types** across five categories:
 | **Date / Time** | Clean calendar / clock preview | Native date and time pickers |
 | **File upload** | Set **Accepted formats** (e.g. `.pdf,.png,.jpg`) and **Max MB** | Drag-and-drop upload zone with file size enforcement and remove button |
 | **Signature** | Editable fallback placeholder | **Draw** (mouse/touch canvas pad with Clear) **or Type** cursive signature |
-| **Payment** | Currency (`USD`, `EUR`, `GBP`, `MYR`, `SGD`), fixed base amount or bound `@calculated` variable, and checkout description | Live calculated checkout confirmation button *(demo authorization step; connect external payment gateway separately for live billing)* |
+| **Payment** *(currently disabled)* | Unavailable in the `/` palette while payment integration is disabled | Legacy payment blocks display a disabled notice instead of a checkout button |
 | **Respondent country** | Editable placeholder | Dropdown of 50+ countries/regions |
 
 ### Layout & Media Embeds
@@ -110,7 +110,7 @@ Type `/` to browse or search all **41 block types** across five categories:
 
 ### Advanced & System Blocks
 - **Conditional logic (`CONDITIONAL_LOGIC`):** Branch visibility, required state, math calculations, page jumps, and submit locking.
-- **Calculated fields (`CALCULATED_FIELDS`):** Define numeric or text variables (e.g., `score = 0`, `monthly_estimate = 29`) updated by logic rules and piped into text or Payment blocks.
+- **Calculated fields (`CALCULATED_FIELDS`):** Define numeric or text variables (e.g., `score = 0`, `monthly_estimate = 29`) updated by logic rules and piped into text blocks.
 - **Hidden fields (`HIDDEN_FIELDS`):** Capture URL query parameters automatically (e.g., `?utm_source=newsletter`) with optional fallback values.
 - **Submission shield (`CAPTCHA`):** Adds an invisible honeypot field to reject automated bot submissions without annoying human respondents.
 

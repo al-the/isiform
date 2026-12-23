@@ -86,7 +86,6 @@ export const AI_FIELD_TYPE_ALIASES = Object.freeze({
   rating: 'RATING',
   stars: 'RATING',
   signature: 'SIGNATURE',
-  payment: 'PAYMENT',
   country: 'RESPONDENT_COUNTRY',
   respondent_country: 'RESPONDENT_COUNTRY',
   yes_no: 'YES_NO',
@@ -122,6 +121,7 @@ export function resolveBlockType(rawType) {
   const trimmed = rawType.trim();
   const upper = trimmed.toUpperCase();
   const lower = trimmed.toLowerCase().replace(/[\s-]+/g, '_');
+  if (upper === 'PAYMENT' || lower === 'payment') return '';
   if (trimmed === upper && BLOCK_TYPES.includes(upper)) return upper;
   if (AI_FIELD_TYPE_ALIASES[lower]) return AI_FIELD_TYPE_ALIASES[lower];
   if (BLOCK_TYPES.includes(upper)) return upper;

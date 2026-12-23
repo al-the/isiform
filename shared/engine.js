@@ -312,7 +312,6 @@ export const SLASH_CATALOG = Object.freeze([
   { id: 'q_rating', category: 'Questions', label: 'Rating', description: 'Star rating input', macro: 'QUESTION', targetType: 'RATING', keywords: ['stars', 'review'] },
   { id: 'q_ranking', category: 'Questions', label: 'Ranking', description: 'Order items by preference', macro: 'QUESTION', targetType: 'RANKING_OPTION', keywords: ['order', 'sort', 'priority'] },
   { id: 'q_sig', category: 'Questions', label: 'Signature', description: 'Digital signature sign-off', macro: 'QUESTION', targetType: 'SIGNATURE', keywords: ['sign', 'consent'] },
-  { id: 'q_pay', category: 'Questions', label: 'Payment', description: 'Calculated or fixed payment block', macro: 'QUESTION', targetType: 'PAYMENT', keywords: ['checkout', 'price'] },
 
   // 2. Layout blocks (9)
   { id: 'l_form_title', category: 'Layout blocks', label: 'Form title', description: 'Primary document title', macro: 'SINGLE', targetType: 'FORM_TITLE', keywords: ['title'] },
@@ -359,7 +358,6 @@ export const SLASH_CATALOG = Object.freeze([
   { id: 'i_rating', category: 'Input blocks', label: 'Rating input', description: 'Bare star rating', macro: 'BARE_INPUT', targetType: 'RATING', keywords: ['bare', 'rating'] },
   { id: 'i_ranking', category: 'Input blocks', label: 'Ranking options', description: 'Bare ranking list', macro: 'BARE_INPUT', targetType: 'RANKING_OPTION', keywords: ['bare', 'ranking'] },
   { id: 'i_sig', category: 'Input blocks', label: 'Signature input', description: 'Bare signature field', macro: 'BARE_INPUT', targetType: 'SIGNATURE', keywords: ['bare', 'signature'] },
-  { id: 'i_pay', category: 'Input blocks', label: 'Payment summary', description: 'Bare payment block', macro: 'BARE_INPUT', targetType: 'PAYMENT', keywords: ['bare', 'payment'] },
 ]);
 
 export function instantiateCatalogItem(item) {

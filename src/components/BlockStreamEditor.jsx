@@ -2186,58 +2186,10 @@ export default function BlockStreamEditor({
                 </div>
               )}
 
-              {/* Payment */}
+              {/* Payment (disabled) */}
               {wt === 'PAYMENT' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div className="logic-condition-row">
-                    <select
-                      aria-label="Currency"
-                      className="compact-select"
-                      value={b0.payload?.currency || 'USD'}
-                      onChange={(e) => updateBlockPayload(b0.uuid, { currency: e.target.value })}
-                    >
-                      <option value="USD">USD</option>
-                      <option value="EUR">EUR</option>
-                      <option value="GBP">GBP</option>
-                      <option value="MYR">MYR</option>
-                      <option value="SGD">SGD</option>
-                    </select>
-                    <input
-                      type="number"
-                      aria-label="Base amount"
-                      className="compact-input"
-                      style={{ width: 90 }}
-                      value={b0.payload?.baseAmount ?? 29}
-                      onChange={(e) =>
-                        updateBlockPayload(b0.uuid, { baseAmount: Number(e.target.value) })
-                      }
-                    />
-                    <select
-                      aria-label="Calculated amount source"
-                      className="compact-select"
-                      value={b0.payload?.amountFieldUuid || ''}
-                      onChange={(e) =>
-                        updateBlockPayload(b0.uuid, { amountFieldUuid: e.target.value })
-                      }
-                    >
-                      <option value="">Fixed amount</option>
-                      {refFields
-                        .filter((f) => f.fieldCategory === 'CALCULATED_FIELD')
-                        .map((cf) => (
-                          <option key={cf.uuid} value={cf.uuid}>
-                            From @{cf.label}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <input
-                    type="text"
-                    aria-label="Payment description"
-                    className="doc-field-box"
-                    placeholder="Checkout description (e.g. Registration fee)"
-                    value={b0.payload?.description ?? ''}
-                    onChange={(e) => updateBlockPayload(b0.uuid, { description: e.target.value })}
-                  />
+                <div className="doc-field-box" style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
+                  Payment block is currently disabled and cannot be edited. You may safely remove this block.
                 </div>
               )}
 

@@ -1187,35 +1187,11 @@ export default function RespondentRuntime({
           />
         )}
 
-        {wt === 'PAYMENT' && (() => {
-          const boundUuid = firstBlock?.payload?.amountFieldUuid;
-          const liveAmount =
-            boundUuid && runtime.calculatedValues[boundUuid] !== undefined
-              ? runtime.calculatedValues[boundUuid]
-              : firstBlock?.payload?.baseAmount ?? 29;
-          const currency = firstBlock?.payload?.currency || 'USD';
-          const description = firstBlock?.payload?.description || '';
-          const confirmed = Boolean(val);
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {description && (
-                <span style={{ fontSize: 13.5, color: 'var(--fg-secondary)' }}>{description}</span>
-              )}
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  disabled={isLocked}
-                  className={`btn ${confirmed ? 'btn-primary' : 'btn-outline'} btn-lg`}
-                  onClick={() =>
-                    handleAnswerInput(unit, confirmed ? '' : `Authorized ${currency} ${liveAmount}`)
-                  }
-                >
-                  {confirmed ? `Authorized ${currency} ${liveAmount} ✓` : `Confirm ${currency} ${liveAmount}`}
-                </button>
-              </div>
-            </div>
-          );
-        })()}
+        {wt === 'PAYMENT' && (
+          <div style={{ fontSize: 13.5, color: 'var(--fg-muted)' }}>
+            Payment collection is currently disabled on this form.
+          </div>
+        )}
 
         {hasError && (
           <div
