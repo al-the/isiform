@@ -119,40 +119,111 @@ async function dispatchFormWebhooks(formId, ownerId, eventPayload) {
   }
 }
 
-let publicStatsCache = { publishedFormsCount: null, expiresAt: 0 };
+const STATS_DOC_REF = adminDb.collection('_meta').doc('stats');
+let publicStatsCache = { data: null, expiresAt: 0 };
+
+function isFormCurrentlyActive(form, nowMs) {
+  if (form.status !== 'PUBLISHED') return false;
+  if (form.isClosed) return false;
+  const settings = safeJsonParse(form.settingsJson, {});
+  if (settings.closeDate && new Date(settings.closeDate).getTime() < nowMs) return false;
+  if (
+    Number(settings.submissionLimit) > 0 &&
+    Number(form.submissionCount || 0) >= Number(settings.submissionLimit)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function computeAndPersistPlatformStats() {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const [metaSnap, formsSnap] = await Promise.all([
+    STATS_DOC_REF.get(),
+    adminDb
+      .collection('forms')
+      .select('status', 'isClosed', 'publishedAt', 'submissionCount', 'settingsJson')
+      .get(),
+  ]);
+
+  const stored = metaSnap.exists ? metaSnap.data() : {};
+  let activePublishedForms = 0;
+  let closedOrExpiredPublishedForms = 0;
+  let draftForms = 0;
+  let currentPublishedEverDocs = 0;
+  let currentSubmissionsSum = 0;
+
+  formsSnap.docs.forEach((d) => {
+    const f = d.data() || {};
+    currentSubmissionsSum += Number(f.submissionCount || 0);
+    const wasPublished = f.status === 'PUBLISHED' || Boolean(f.publishedAt);
+    if (wasPublished) {
+      currentPublishedEverDocs += 1;
+      if (isFormCurrentlyActive(f, nowMs)) {
+        activePublishedForms += 1;
+      } else {
+        closedOrExpiredPublishedForms += 1;
+      }
+    } else {
+      draftForms += 1;
+    }
+  });
+
+  const totalPublishedEver = Math.max(
+    Number(stored.totalPublishedEver || 0),
+    currentPublishedEverDocs
+  );
+  const deletedPublishedForms = Math.max(0, totalPublishedEver - currentPublishedEverDocs);
+  const inactivePublishedForms = closedOrExpiredPublishedForms + deletedPublishedForms;
+  const totalSubmissionsEver = Math.max(
+    Number(stored.totalSubmissionsEver || 0),
+    currentSubmissionsSum
+  );
+
+  const snapshot = {
+    totalPublishedEver,
+    activePublishedForms,
+    inactivePublishedForms,
+    closedOrExpiredPublishedForms,
+    deletedPublishedForms,
+    draftForms,
+    totalFormsCurrent: formsSnap.size,
+    totalSubmissionsEver,
+    totalPublishActions: Math.max(Number(stored.totalPublishActions || 0), totalPublishedEver),
+    updatedAt: nowIso,
+  };
+
+  // Persist background stats snapshot for future analytics/dashboard use
+  await STATS_DOC_REF.set(snapshot, { merge: true }).catch((err) => {
+    console.error('Background stats persist error:', err);
+  });
+
+  return snapshot;
+}
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'isiform' });
 });
 
-// Public route: live count of published forms for landing page counter
+// Public route: lifetime count of all published forms ever released (active or inactive);
+// detailed breakdown is kept updated in Firestore (_meta/stats) in the background for future use.
 app.get('/api/public/stats', async (_req, res) => {
   try {
     const now = Date.now();
-    if (publicStatsCache.publishedFormsCount !== null && now < publicStatsCache.expiresAt) {
-      return res.json({ publishedFormsCount: publicStatsCache.publishedFormsCount });
+    if (publicStatsCache.data && now < publicStatsCache.expiresAt) {
+      return res.json(publicStatsCache.data);
     }
-    let count = 0;
-    try {
-      const agg = await adminDb
-        .collection('forms')
-        .where('status', '==', 'PUBLISHED')
-        .count()
-        .get();
-      count = Number(agg.data()?.count || 0);
-    } catch {
-      const snap = await adminDb
-        .collection('forms')
-        .where('status', '==', 'PUBLISHED')
-        .select('status')
-        .get();
-      count = snap.size;
-    }
-    publicStatsCache = { publishedFormsCount: count, expiresAt: now + 30_000 };
-    return res.json({ publishedFormsCount: count });
+    const snapshot = await computeAndPersistPlatformStats();
+    const publicPayload = {
+      publishedFormsCount: snapshot.totalPublishedEver,
+      totalPublishedEver: snapshot.totalPublishedEver,
+    };
+    publicStatsCache = { data: publicPayload, expiresAt: now + 30_000 };
+    return res.json(publicPayload);
   } catch (err) {
     console.error('Public stats error:', err);
-    return res.json({ publishedFormsCount: 0 });
+    return res.json({ publishedFormsCount: 0, totalPublishedEver: 0 });
   }
 });
 
@@ -178,6 +249,7 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
       return res.status(envelopeCheck.status).json({ error: envelopeCheck.error });
     }
 
+    const isFirstPublish = !formData.publishedAt && formData.status !== 'PUBLISHED';
     const normalized = normalizeBlockStream(incomingBlocks);
     const existingQuestions = safeJsonParse(formData.questionsJson, []);
     const reconciled = reconcileQuestions(normalized, existingQuestions);
@@ -193,9 +265,19 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
       draftBlocksJson: serializedBlocks,
       publishedBlocksJson: serializedBlocks,
       questionsJson: serializedQuestions,
-      publishedAt: now,
+      publishedAt: formData.publishedAt || now,
       updatedAt: now,
     });
+
+    await STATS_DOC_REF.set(
+      {
+        ...(isFirstPublish ? { totalPublishedEver: FieldValue.increment(1) } : {}),
+        totalPublishActions: FieldValue.increment(1),
+        lastPublishedAt: now,
+        updatedAt: now,
+      },
+      { merge: true }
+    ).catch((err) => console.error('Publish stats update error:', err));
     publicStatsCache.expiresAt = 0;
 
     return res.json({
@@ -204,7 +286,7 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
       status: 'PUBLISHED',
       hasDraftBlocks: false,
       questions: reconciled,
-      publishedAt: now,
+      publishedAt: formData.publishedAt || now,
     });
   } catch (err) {
     console.error('Publish error:', err);
@@ -503,6 +585,10 @@ app.post('/api/public/forms/:formId/respond', async (req, res) => {
 
       await adminDb.collection('submissions').doc(submissionId).set(submissionDoc);
       await formRef.update({ submissionCount: FieldValue.increment(1) });
+      STATS_DOC_REF.set(
+        { totalSubmissionsEver: FieldValue.increment(1), updatedAt: submittedAt },
+        { merge: true }
+      ).catch(() => {});
 
       dispatchFormWebhooks(formId, form.ownerId, {
         eventId: `evt_${createShortId(10)}`,
@@ -594,6 +680,10 @@ app.post('/api/public/forms/:formId/respond', async (req, res) => {
 
     await adminDb.collection('submissions').doc(submissionId).set(submissionDoc);
     await formRef.update({ submissionCount: FieldValue.increment(1) });
+    STATS_DOC_REF.set(
+      { totalSubmissionsEver: FieldValue.increment(1), updatedAt: submittedAt },
+      { merge: true }
+    ).catch(() => {});
 
     dispatchFormWebhooks(formId, form.ownerId, {
       eventId: `evt_${createShortId(10)}`,

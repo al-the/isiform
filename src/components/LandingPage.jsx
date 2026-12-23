@@ -11,8 +11,14 @@ export default function LandingPage({ onStartDraft }) {
         const resp = await fetch('/api/public/stats');
         if (!resp.ok) return;
         const data = await resp.json();
-        if (active && typeof data?.publishedFormsCount === 'number') {
-          setPublishedCount(data.publishedFormsCount);
+        const count =
+          typeof data?.totalPublishedEver === 'number'
+            ? data.totalPublishedEver
+            : typeof data?.publishedFormsCount === 'number'
+            ? data.publishedFormsCount
+            : null;
+        if (active && count !== null) {
+          setPublishedCount(count);
         }
       } catch {
         // Keep silent if offline
