@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PenLine, Lock, GitBranch, Plus } from 'lucide-react';
 
-const SHOW_PUBLISHED_COUNTER = false;
+const SHOW_PUBLISHED_COUNTER = true;
 
 export default function LandingPage({ onStartDraft }) {
   const [publishedCount, setPublishedCount] = useState(null);
@@ -99,12 +99,6 @@ export default function LandingPage({ onStartDraft }) {
               <span>Draft now</span>
               <PenLine size={16} />
             </button>
-            {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
-              <p className="landing-published-counter" aria-live="polite">
-                <span className="tabular-nums">{publishedCount.toLocaleString()}</span>{' '}
-                {publishedCount === 1 ? 'form published so far' : 'forms published so far'}
-              </p>
-            )}
           </div>
         </div>
 
@@ -152,6 +146,25 @@ export default function LandingPage({ onStartDraft }) {
 
       {/* Quiet Copyright Footer */}
       <footer className="landing-footer">
+        <div className="landing-meta-row" aria-live="polite">
+          {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
+            <>
+              <span className="landing-published-counter">
+                <span className="tabular-nums">{publishedCount.toLocaleString()}</span>{' '}
+                {publishedCount === 1 ? 'form published so far' : 'forms published so far'}
+              </span>
+              <span className="landing-meta-sep" aria-hidden="true">·</span>
+            </>
+          )}
+          <a
+            href="https://github.com/al-the/isiform/blob/main/GUIDE.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="landing-guide-link"
+          >
+            How to use form
+          </a>
+        </div>
         <p className="landing-copyright">
           All right reserved Malim AI Labs Social Enterprise
         </p>

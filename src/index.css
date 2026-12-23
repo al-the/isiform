@@ -2499,11 +2499,32 @@ body.isiform-reordering * {
 /* =========================================================================
    Landing Published Counter, Multi-Target Logic Chips, & Upgraded Blocks
    ========================================================================= */
+.landing-meta-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+.landing-meta-sep {
+  opacity: 0.55;
+}
+
+.landing-guide-link,
+.landing-guide-link:hover,
+.landing-guide-link:visited {
+  color: inherit;
+  text-decoration: none;
+}
+
 .landing-published-counter {
   margin: 0;
-  font-size: 12.5px;
+  font-size: inherit;
   font-weight: 400;
-  color: var(--fg-muted);
+  color: inherit;
   letter-spacing: -0.005em;
 }
 
