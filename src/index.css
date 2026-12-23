@@ -189,17 +189,14 @@ textarea:focus-visible {
 }
 
 /* =========================================================================
-   3-Zone Sticky Glass Header (Pinned at Top of Viewport)
+   3-Zone Transparent Header (Scrolls Naturally at Top of Page)
    ========================================================================= */
 .studio-topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 40;
   height: 58px;
-  background: var(--bg-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  border-bottom: none;
   padding: 0 24px;
   display: flex;
   align-items: center;
