@@ -89,6 +89,10 @@ async function proxyApiRequest(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.hostname === 'www.isiform.dev') {
+      url.hostname = 'isiform.dev';
+      return Response.redirect(url.toString(), 301);
+    }
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return proxyApiRequest(request, env);
     }

@@ -68,6 +68,17 @@ function parseSafe(str, fallback) {
   }
 }
 
+function setRobotsMeta(content) {
+  if (typeof document === 'undefined') return;
+  let tag = document.querySelector('meta[name="robots"]');
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.setAttribute('name', 'robots');
+    document.head.appendChild(tag);
+  }
+  tag.setAttribute('content', content);
+}
+
 // Public Non-PII Submission Receipt & Workflow Status Tracker (/track/:submissionId)
 function PublicStatusTrackerRoute({ submissionId }) {
   const [loading, setLoading] = useState(true);
@@ -75,6 +86,8 @@ function PublicStatusTrackerRoute({ submissionId }) {
   const [record, setRecord] = useState(null);
 
   useEffect(() => {
+    document.title = 'Submission status — isiform';
+    setRobotsMeta('noindex, nofollow');
     let active = true;
     async function loadStatus() {
       try {
@@ -186,6 +199,7 @@ function PublicRespondentRoute({ formId }) {
   }, []);
 
   useEffect(() => {
+    setRobotsMeta('noindex, follow');
     let active = true;
     async function fetchPublished() {
       setLoading(true);
