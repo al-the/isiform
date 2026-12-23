@@ -99,3 +99,59 @@ test('VO-04: Extended widgets (YES_NO branching, REPEATABLE_TABLE submission) an
   assert.equal(submittedFieldUuids.has(yesNoGroup), true);
   assert.equal(submittedFieldUuids.has(tableGroup), true);
 });
+
+test('VO-05: SHOW_BLOCKS auto-hides target blocks until matched without manual isHidden flag', () => {
+  const triggerGroup = createUuid();
+  const followUpGroup = createUuid();
+  const blocks = [
+    createBlock('FORM_TITLE', 'TEXT', { text: 'Auto-hide logic test' }),
+    createBlock('TITLE', 'QUESTION', { text: 'Need help?' }),
+    createBlock('YES_NO', 'YES_NO', { yesLabel: 'Yes', noLabel: 'No' }, { groupUuid: triggerGroup }),
+    // Intentionally NOT marked isHidden: true
+    createBlock('TITLE', 'QUESTION', { text: 'Describe your issue' }),
+    createBlock('INPUT_TEXT', 'INPUT_TEXT', { placeholder: 'Details...' }, { groupUuid: followUpGroup }),
+    createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
+      logicalOperator: 'AND',
+      conditions: [
+        { id: createUuid(), kind: 'SINGLE', fieldUuid: triggerGroup, operator: 'IS', valueType: 'LITERAL', value: 'Yes' },
+      ],
+      actions: [
+        { id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [followUpGroup] },
+      ],
+    }),
+  ];
+
+  const hiddenState = deriveRuntimeState(blocks, { [triggerGroup]: 'No' });
+  assert.equal(hiddenState.unitVisibility.get(followUpGroup), false);
+
+  const revealedState = deriveRuntimeState(blocks, { [triggerGroup]: 'Yes' });
+  assert.equal(revealedState.unitVisibility.get(followUpGroup), true);
+});
+
+test('VO-06: Media embed URL normalization and phone/number bounds validation', async () => {
+  const { parseEmbedMedia, evaluateFieldValidity } = await import('./engine.js');
+
+  assert.deepEqual(
+    parseEmbedMedia('https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'EMBED_VIDEO'),
+    { kind: 'iframe', src: 'https://www.youtube.com/embed/dQw4w9WgXcQ' }
+  );
+  assert.deepEqual(
+    parseEmbedMedia('https://youtu.be/abc123', 'EMBED_VIDEO'),
+    { kind: 'iframe', src: 'https://www.youtube.com/embed/abc123' }
+  );
+  assert.deepEqual(
+    parseEmbedMedia('https://cdn.example.com/demo.mp4', 'EMBED_VIDEO'),
+    { kind: 'video', src: 'https://cdn.example.com/demo.mp4' }
+  );
+  assert.equal(parseEmbedMedia('javascript:alert(1)', 'EMBED'), null);
+
+  const phoneUnit = { widgetType: 'INPUT_PHONE_NUMBER', isRequired: true, blocks: [{ payload: {} }] };
+  assert.equal(evaluateFieldValidity(phoneUnit, 'not-a-phone').valid, false);
+  assert.equal(evaluateFieldValidity(phoneUnit, '+60 12-345 6789').valid, true);
+
+  const numUnit = { widgetType: 'INPUT_NUMBER', isRequired: true, blocks: [{ payload: { min: 1, max: 10 } }] };
+  assert.equal(evaluateFieldValidity(numUnit, '0').valid, false);
+  assert.equal(evaluateFieldValidity(numUnit, '15').valid, false);
+  assert.equal(evaluateFieldValidity(numUnit, '5').valid, true);
+});
+

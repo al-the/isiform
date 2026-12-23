@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" role="img" aria-label="isiform End-to-End Encryption and Submission Tracking Lifecycle">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#111111"/>
+    </marker>
+    <filter id="sh" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="920" height="340" rx="16" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="32" y="40" class="font" font-size="16" font-weight="700" fill="#111111">Zero-Knowledge Storage Mode (E2EE) &amp; Receipt Tracking</text>
+  <text x="32" y="60" class="font" font-size="12" fill="#71717a">When E2EE is enabled in Settings, responses are encrypted in the respondent’s browser using ECDH P-256 + AES-256-GCM before upload.</text>
+
+  <!-- Step 1 -->
+  <g filter="url(#sh)">
+    <rect x="32" y="88" width="192" height="196" rx="12" fill="#ffffff" stroke="#e4e4e7"/>
+  </g>
+  <circle cx="56" cy="114" r="13" fill="#111111"/>
+  <text x="56" y="118" class="font" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="78" y="118" class="font" font-size="12.5" font-weight="700" fill="#111111">Enable E2EE</text>
+  <text x="46" y="146" class="font" font-size="11.5" fill="#52525b">Open Settings → click</text>
+  <text x="46" y="162" class="font" font-size="11.5" font-weight="600" fill="#111111">Enable E2EE &amp; download</text>
+  <text x="46" y="178" class="font" font-size="11.5" font-weight="600" fill="#111111">secret key (.txt)</text>
+  <rect x="46" y="198" width="164" height="68" rx="8" fill="#fefce8" stroke="#fde047"/>
+  <text x="56" y="217" class="font" font-size="10.5" font-weight="700" fill="#854d0e">Save your secret key!</text>
+  <text x="56" y="233" class="font" font-size="10.5" fill="#854d0e">Only the public key is</text>
+  <text x="56" y="247" class="font" font-size="10.5" fill="#854d0e">stored on the server.</text>
+
+  <line x1="228" y1="186" x2="256" y2="186" stroke="#111111" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Step 2 -->
+  <g filter="url(#sh)">
+    <rect x="262" y="88" width="192" height="196" rx="12" fill="#ffffff" stroke="#e4e4e7"/>
+  </g>
+  <circle cx="286" cy="114" r="13" fill="#111111"/>
+  <text x="286" y="118" class="font" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="308" y="118" class="font" font-size="12.5" font-weight="700" fill="#111111">Browser Encrypts</text>
+  <text x="276" y="146" class="font" font-size="11.5" fill="#52525b">Respondent submits via</text>
+  <text x="276" y="162" class="mono" font-size="11" fill="#111111">/r/&lt;formId&gt;</text>
+  <text x="276" y="182" class="font" font-size="11.5" fill="#52525b">Web Crypto seals answers</text>
+  <text x="276" y="197" class="font" font-size="11.5" fill="#52525b">into an E2EE_V1 envelope</text>
+  <text x="276" y="212" class="font" font-size="11.5" fill="#52525b">before leaving the device.</text>
+  <rect x="276" y="232" width="164" height="34" rx="8" fill="#ecfdf5" stroke="#bbf7d0"/>
+  <text x="288" y="253" class="font" font-size="11" font-weight="600" fill="#166534">✓ Receipt &amp; /track/:id ID</text>
+
+  <line x1="458" y1="186" x2="486" y2="186" stroke="#111111" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Step 3 -->
+  <g filter="url(#sh)">
+    <rect x="492" y="88" width="192" height="196" rx="12" fill="#ffffff" stroke="#e4e4e7"/>
+  </g>
+  <circle cx="516" cy="114" r="13" fill="#111111"/>
+  <text x="516" y="118" class="font" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="538" y="118" class="font" font-size="12.5" font-weight="700" fill="#111111">Zero-Knowledge DB</text>
+  <text x="506" y="146" class="font" font-size="11.5" fill="#52525b">Database stores only</text>
+  <text x="506" y="162" class="font" font-size="11.5" fill="#52525b">opaque ciphertext plus</text>
+  <text x="506" y="178" class="font" font-size="11.5" fill="#52525b">non-PII workflow status.</text>
+  <rect x="506" y="198" width="164" height="68" rx="8" fill="#f4f4f5" stroke="#e4e4e7"/>
+  <text x="516" y="216" class="mono" font-size="10" fill="#52525b">version: "E2EE_V1"</text>
+  <text x="516" y="232" class="mono" font-size="10" fill="#52525b">iv: "k9A1..."</text>
+  <text x="516" y="248" class="mono" font-size="10" fill="#52525b">ciphertext: "8f3c..."</text>
+
+  <line x1="688" y1="186" x2="716" y2="186" stroke="#111111" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Step 4 -->
+  <g filter="url(#sh)">
+    <rect x="722" y="88" width="166" height="196" rx="12" fill="#ffffff" stroke="#111111" stroke-width="1.4"/>
+  </g>
+  <circle cx="746" cy="114" r="13" fill="#111111"/>
+  <text x="746" y="118" class="font" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="768" y="118" class="font" font-size="12.5" font-weight="700" fill="#111111">Local Unlock</text>
+  <text x="736" y="146" class="font" font-size="11.5" fill="#52525b">Open Responses tab,</text>
+  <text x="736" y="162" class="font" font-size="11.5" fill="#52525b">load your .txt key to</text>
+  <text x="736" y="178" class="font" font-size="11.5" fill="#52525b">decrypt locally &amp; CSV</text>
+  <text x="736" y="194" class="font" font-size="11.5" fill="#52525b">export.</text>
+  <rect x="736" y="216" width="138" height="50" rx="8" fill="#f4f4f5" stroke="#d4d4d8"/>
+  <text x="746" y="236" class="font" font-size="10.5" font-weight="600" fill="#111111">Status workflow:</text>
+  <text x="746" y="253" class="font" font-size="10.5" fill="#52525b">Submitted → Approved</text>
+
+  <text x="32" y="316" class="font" font-size="11.5" fill="#71717a">Respondents can check progress anytime at <tspan class="mono" fill="#111111">/track/&lt;submissionId&gt;</tspan> without exposing any private answers.</text>
+</svg>

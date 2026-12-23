@@ -1,7 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { PenLine, Lock, GitBranch, Plus } from 'lucide-react';
 
 export default function LandingPage({ onStartDraft }) {
+  const [publishedCount, setPublishedCount] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadStats() {
+      try {
+        const resp = await fetch('/api/public/stats');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (active && typeof data?.publishedFormsCount === 'number') {
+          setPublishedCount(data.publishedFormsCount);
+        }
+      } catch {
+        // Keep silent if offline
+      }
+    }
+    loadStats();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="landing-viewport">
       {/* Soft Prismatic Rainbow Ambient Atmosphere */}
@@ -68,6 +90,17 @@ export default function LandingPage({ onStartDraft }) {
               <span>Draft now</span>
               <PenLine size={16} />
             </button>
+            {publishedCount !== null && (
+              <div
+                className="landing-published-counter"
+                aria-live="polite"
+                title="Total live published forms on isiform"
+              >
+                <span className="landing-live-dot" aria-hidden="true" />
+                <strong className="tabular-nums">{publishedCount.toLocaleString()}</strong>
+                <span>{publishedCount === 1 ? 'published form' : 'published forms'}</span>
+              </div>
+            )}
           </div>
         </div>
 

@@ -14,6 +14,11 @@ import {
   ArrowUp,
   ArrowDown,
   Lock,
+  Upload,
+  Calendar,
+  Clock,
+  PenTool,
+  X,
 } from 'lucide-react';
 import {
   SLASH_CATALOG,
@@ -27,6 +32,8 @@ import {
   createUuid,
   createShortId,
   OPERATOR_LABELS,
+  getOperatorsForWidgetType,
+  parseEmbedMedia,
 } from '../../shared/engine.js';
 import LogicBlockEditor from './LogicBlockEditor.jsx';
 
@@ -39,11 +46,47 @@ const SLASH_CATEGORIES = [
   'Input blocks',
 ];
 
-function summarizeLogicRule(block, refFields) {
+function getSmartDefaultCondition(field) {
+  if (!field) {
+    return {
+      id: createUuid(),
+      kind: 'SINGLE',
+      fieldUuid: '',
+      operator: 'IS',
+      valueType: 'LITERAL',
+      value: '',
+    };
+  }
+  const allowedOps = getOperatorsForWidgetType(field.widgetType);
+  let operator = allowedOps[0] || 'IS';
+  let value = '';
+  if (field.options?.length > 0) {
+    value = field.options[0].text || '';
+  } else if (
+    field.widgetType === 'INPUT_TEXT' ||
+    field.widgetType === 'TEXTAREA' ||
+    field.widgetType === 'INPUT_EMAIL' ||
+    field.widgetType === 'INPUT_PHONE_NUMBER' ||
+    field.widgetType === 'INPUT_LINK'
+  ) {
+    operator = 'IS_NOT_EMPTY';
+    value = '';
+  }
+  return {
+    id: createUuid(),
+    kind: 'SINGLE',
+    fieldUuid: field.uuid,
+    operator,
+    valueType: 'LITERAL',
+    value,
+  };
+}
+
+function summarizeLogicRule(block, refFields, units = []) {
   const conds = block.payload?.conditions || [];
   const actions = block.payload?.actions || [];
   const first = conds[0];
-  let whenPart = 'condition';
+  let whenPart = 'Configure condition';
   if (first && first.fieldUuid) {
     const f = refFields.find((rf) => rf.uuid === first.fieldUuid);
     const fname = f ? f.label : 'Field';
@@ -51,18 +94,60 @@ function summarizeLogicRule(block, refFields) {
     const val =
       first.operator === 'IS_EMPTY' || first.operator === 'IS_NOT_EMPTY'
         ? ''
+        : first.valueType === 'FIELD_REFERENCE'
+        ? ` @${refFields.find((rf) => rf.uuid === first.referenceFieldUuid)?.label || 'field'}`
         : ` "${first.value ?? ''}"`;
     whenPart = `${fname} ${op}${val}`;
     if (conds.length > 1) whenPart += ` (+${conds.length - 1})`;
+  } else if (first && (first.kind === 'GROUP' || Array.isArray(first.conditions))) {
+    whenPart = `(${first.conditions?.length || 0} grouped conditions)`;
+    if (conds.length > 1) whenPart += ` (+${conds.length - 1})`;
   }
+
+  const resolveTargetName = (targetId) => {
+    const u = units.find(
+      (item) =>
+        item.groupUuid === targetId ||
+        item.unitId === targetId ||
+        item.allBlockUuids?.includes(targetId)
+    );
+    return u ? getUnitSummaryLabel(u) : '';
+  };
+
   const thenPart =
     actions
       .map((a) => {
-        if (a.type === 'SHOW_BLOCKS') return 'Show block';
-        if (a.type === 'HIDE_BLOCKS') return 'Hide block';
-        if (a.type === 'REQUIRE_ANSWER') return 'Require';
-        if (a.type === 'CALCULATE') return 'Calculate';
-        if (a.type === 'JUMP_TO_PAGE') return 'Jump page';
+        if (a.type === 'SHOW_BLOCKS') {
+          const list = (a.showBlocks || []).filter(Boolean);
+          if (list.length === 0) return 'Show block (none)';
+          if (list.length === 1) {
+            const name = resolveTargetName(list[0]);
+            return name ? `Show "${name}"` : 'Show 1 block';
+          }
+          return `Show ${list.length} blocks`;
+        }
+        if (a.type === 'HIDE_BLOCKS') {
+          const list = (a.hideBlocks || []).filter(Boolean);
+          if (list.length === 0) return 'Hide block (none)';
+          if (list.length === 1) {
+            const name = resolveTargetName(list[0]);
+            return name ? `Hide "${name}"` : 'Hide 1 block';
+          }
+          return `Hide ${list.length} blocks`;
+        }
+        if (a.type === 'REQUIRE_ANSWER') {
+          const f = refFields.find((rf) => rf.uuid === a.requireAnswer);
+          return f ? `Require "${f.label}"` : 'Require answer';
+        }
+        if (a.type === 'CALCULATE') {
+          const cf = refFields.find((rf) => rf.uuid === a.field);
+          return cf ? `Calculate ${cf.label}` : 'Calculate';
+        }
+        if (a.type === 'JUMP_TO_PAGE') {
+          return a.jumpToPage === 'THANK_YOU'
+            ? 'Jump → Thank you'
+            : `Jump → Page ${Number(a.jumpToPage || 0) + 1}`;
+        }
         if (a.type === 'HIDE_BUTTON_TO_DISABLE_COMPLETION') return 'Disable submit';
         return a.type;
       })
@@ -372,9 +457,34 @@ export default function BlockStreamEditor({
     });
   };
 
+  const focusAndScrollUnit = (unitId) => {
+    setRecentlyMovedUnitId(unitId);
+    if (moveFlashTimerRef.current) clearTimeout(moveFlashTimerRef.current);
+    moveFlashTimerRef.current = setTimeout(() => setRecentlyMovedUnitId(null), 900);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = unitElMapRef.current.get(unitId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    });
+  };
+
   const insertCatalogEntry = (item) => {
     if (!slashState) return;
     const instantiated = instantiateCatalogItem(item);
+    // If inserting CONDITIONAL_LOGIC via slash menu, seed its first condition from available fields
+    instantiated.forEach((b) => {
+      if (b.type === 'CONDITIONAL_LOGIC' && refFields.length > 0) {
+        const preferred =
+          refFields.find((f) => f.options && f.options.length > 0) || refFields[0];
+        b.payload = {
+          ...b.payload,
+          conditions: [getSmartDefaultCondition(preferred)],
+        };
+      }
+    });
     const next = [...blocks];
     if (slashState.replaceBlockUuid) {
       const idx = next.findIndex((b) => b.uuid === slashState.replaceBlockUuid);
@@ -392,6 +502,7 @@ export default function BlockStreamEditor({
       next.splice(pos, 0, ...instantiated);
     }
     // Auto-expand newly inserted logic/calc/hidden blocks so author can configure immediately
+    let scrollTargetId = null;
     instantiated.forEach((b) => {
       if (
         b.type === 'CONDITIONAL_LOGIC' ||
@@ -399,11 +510,13 @@ export default function BlockStreamEditor({
         b.type === 'HIDDEN_FIELDS'
       ) {
         setExpandedSystemIds((prev) => new Set(prev).add(b.uuid));
+        scrollTargetId = b.uuid;
       }
     });
     setSlashState(null);
     setBottomComposer('');
     commitBlocks(next);
+    if (scrollTargetId) focusAndScrollUnit(scrollTargetId);
   };
 
   const insertSiblingOptionAfter = (optionBlock) => {
@@ -727,18 +840,10 @@ export default function BlockStreamEditor({
         pos += 1;
       }
     }
+    const matchingField = refFields.find((f) => f.uuid === unit.groupUuid) || refFields[0] || null;
     const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
       logicalOperator: 'AND',
-      conditions: [
-        {
-          id: createUuid(),
-          kind: 'SINGLE',
-          fieldUuid: unit.groupUuid,
-          operator: 'IS_NOT_EMPTY',
-          valueType: 'LITERAL',
-          value: '',
-        },
-      ],
+      conditions: [getSmartDefaultCondition(matchingField)],
       actions: [{ id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [] }],
     });
     const next = [...blocks];
@@ -746,6 +851,64 @@ export default function BlockStreamEditor({
     setExpandedSystemIds((prev) => new Set(prev).add(logicBlock.uuid));
     commitBlocks(next);
     setContextUnitId(null);
+    focusAndScrollUnit(logicBlock.uuid);
+  };
+
+  const insertLogicQuickAction = () => {
+    // Insert before the first Thank You PAGE_BREAK so logic executes on the active form page, not after completion
+    const thankYouIdx = blocks.findIndex(
+      (b) => b.type === 'PAGE_BREAK' && Boolean(b.payload?.isThankYouPage)
+    );
+    const insertPos = thankYouIdx !== -1 ? thankYouIdx : blocks.length;
+    const preferredField =
+      refFields.find((f) => f.options && f.options.length > 0) || refFields[0] || null;
+    const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
+      logicalOperator: 'AND',
+      conditions: [getSmartDefaultCondition(preferredField)],
+      actions: [{ id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [] }],
+    });
+    const next = [...blocks];
+    next.splice(insertPos, 0, logicBlock);
+    setExpandedSystemIds((prev) => new Set(prev).add(logicBlock.uuid));
+    commitBlocks(next);
+    focusAndScrollUnit(logicBlock.uuid);
+  };
+
+  const createCalculatedFieldBefore = (anchorBlockUuid) => {
+    const varUuid = createUuid();
+    const calcBlock = createBlock('CALCULATED_FIELDS', 'CALCULATED_FIELDS', {
+      fields: [{ uuid: varUuid, name: 'score', type: 'NUMBER', initialValue: 0 }],
+    });
+    const idx = blocks.findIndex((b) => b.uuid === anchorBlockUuid);
+    const next = [...blocks];
+    if (idx !== -1) next.splice(idx, 0, calcBlock);
+    else next.push(calcBlock);
+    setExpandedSystemIds((prev) => new Set(prev).add(calcBlock.uuid));
+    commitBlocks(next);
+    return varUuid;
+  };
+
+  const addMatrixMember = (unit, memberType) => {
+    const existing = unit.blocks.filter((b) => b.type === memberType);
+    const lastIdx = lastBlockIndexOfUnit(unit);
+    const newBlock = createBlock(
+      memberType,
+      'MATRIX',
+      {
+        text: memberType === 'MATRIX_ROW' ? `Row ${existing.length + 1}` : `Col ${existing.length + 1}`,
+        index: existing.length,
+      },
+      { groupUuid: unit.groupUuid }
+    );
+    const next = [...blocks];
+    next.splice(lastIdx + 1, 0, newBlock);
+    commitBlocks(next);
+  };
+
+  const removeMatrixMember = (memberUuid, unit, memberType) => {
+    const existing = unit.blocks.filter((b) => b.type === memberType);
+    if (existing.length <= 1) return;
+    commitBlocks(blocks.filter((b) => b.uuid !== memberUuid));
   };
 
   const handleTextWatch = (e, blockUuid, blockIndex, val) => {
@@ -1050,12 +1213,13 @@ export default function BlockStreamEditor({
             return <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '8px 0' }} />;
           }
           if (b0.type === 'IMAGE') {
+            const media = parseEmbedMedia(b0.payload?.url, 'IMAGE');
             return (
               <div className="editor-image-block">
-                {b0.payload?.url && (
+                {media && (
                   <figure className="embedded-figure">
                     <img
-                      src={b0.payload.url}
+                      src={media.src}
                       alt={b0.payload.alt || 'Embedded image'}
                       referrerPolicy="no-referrer"
                       className="editor-image-preview"
@@ -1066,7 +1230,7 @@ export default function BlockStreamEditor({
                   </figure>
                 )}
                 <div className="editor-image-controls">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 240px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '2 1 240px' }}>
                     <Link2 size={14} color="var(--fg-muted)" style={{ flexShrink: 0 }} />
                     <input
                       type="url"
@@ -1076,13 +1240,49 @@ export default function BlockStreamEditor({
                       onChange={(e) => updateBlockPayload(b0.uuid, { url: e.target.value })}
                     />
                   </div>
+                  <label className="btn btn-outline btn-xs" style={{ cursor: 'pointer', flexShrink: 0 }}>
+                    <Upload size={12} /> Upload
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 450 * 1024) {
+                          setLiveAnnouncement('Please choose an image under 450 KB or paste an image URL.');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            updateBlockPayload(b0.uuid, {
+                              url: reader.result,
+                              alt: b0.payload?.alt || file.name.replace(/\.[^.]+$/, ''),
+                            });
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="editor-image-controls">
                   <input
                     type="text"
                     className="doc-field-box"
-                    style={{ flex: '1 1 200px' }}
+                    style={{ flex: '1 1 180px' }}
                     placeholder="Caption (optional)"
                     value={b0.payload?.caption ?? ''}
                     onChange={(e) => updateBlockPayload(b0.uuid, { caption: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    className="doc-field-box"
+                    style={{ flex: '1 1 180px' }}
+                    placeholder="Alt text for accessibility (optional)"
+                    value={b0.payload?.alt ?? ''}
+                    onChange={(e) => updateBlockPayload(b0.uuid, { alt: e.target.value })}
                   />
                 </div>
               </div>
@@ -1093,16 +1293,103 @@ export default function BlockStreamEditor({
             b0.type === 'EMBED_VIDEO' ||
             b0.type === 'EMBED_AUDIO'
           ) {
+            const media = parseEmbedMedia(b0.payload?.url, b0.type);
+            const embedPlaceholder =
+              b0.type === 'EMBED_VIDEO'
+                ? 'Paste YouTube, Vimeo, Loom, or .mp4 URL...'
+                : b0.type === 'EMBED_AUDIO'
+                ? 'Paste audio URL (.mp3, .wav, .ogg)...'
+                : 'Paste webpage embed URL (https://...)...';
             return (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Link2 size={14} color="var(--fg-muted)" />
-                <input
-                  type="url"
-                  className="doc-field-box"
-                  placeholder={`Paste ${b0.type.toLowerCase().replace('embed_', '')} URL...`}
-                  value={b0.payload?.url ?? ''}
-                  onChange={(e) => updateBlockPayload(b0.uuid, { url: e.target.value })}
-                />
+              <div className="editor-image-block">
+                {media && b0.type === 'EMBED_VIDEO' && (
+                  <figure className="embedded-figure">
+                    {media.kind === 'video' ? (
+                      <video
+                        controls
+                        src={media.src}
+                        style={{ width: '100%', maxHeight: 360, borderRadius: 'var(--radius-md)', background: '#000' }}
+                      />
+                    ) : (
+                      <iframe
+                        src={media.src}
+                        title={b0.payload?.caption || 'Embedded video'}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        style={{
+                          width: '100%',
+                          height: 315,
+                          border: '1px solid var(--border)',
+                          borderRadius: 'var(--radius-md)',
+                        }}
+                      />
+                    )}
+                    {b0.payload?.caption && (
+                      <figcaption className="embedded-figcaption">{b0.payload.caption}</figcaption>
+                    )}
+                  </figure>
+                )}
+                {media && b0.type === 'EMBED_AUDIO' && (
+                  <figure className="embedded-figure">
+                    <audio controls src={media.src} style={{ width: '100%' }} />
+                    {b0.payload?.caption && (
+                      <figcaption className="embedded-figcaption">{b0.payload.caption}</figcaption>
+                    )}
+                  </figure>
+                )}
+                {media && b0.type === 'EMBED' && (
+                  <iframe
+                    src={media.src}
+                    title="Embedded webpage"
+                    style={{
+                      width: '100%',
+                      height: Number(b0.payload?.height) || 320,
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                    }}
+                  />
+                )}
+                <div className="editor-image-controls">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '2 1 260px' }}>
+                    <Link2 size={14} color="var(--fg-muted)" style={{ flexShrink: 0 }} />
+                    <input
+                      type="url"
+                      className="doc-field-box"
+                      placeholder={embedPlaceholder}
+                      value={b0.payload?.url ?? ''}
+                      onChange={(e) => updateBlockPayload(b0.uuid, { url: e.target.value })}
+                    />
+                  </div>
+                  {b0.type === 'EMBED' ? (
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
+                      Height
+                      <input
+                        type="number"
+                        min={160}
+                        max={900}
+                        step={20}
+                        className="compact-input"
+                        style={{ width: 82 }}
+                        value={b0.payload?.height ?? 320}
+                        onChange={(e) =>
+                          updateBlockPayload(b0.uuid, {
+                            height: Math.max(160, Math.min(900, Number(e.target.value) || 320)),
+                          })
+                        }
+                      />
+                      px
+                    </label>
+                  ) : (
+                    <input
+                      type="text"
+                      className="doc-field-box"
+                      style={{ flex: '1 1 180px' }}
+                      placeholder="Caption (optional)"
+                      value={b0.payload?.caption ?? ''}
+                      onChange={(e) => updateBlockPayload(b0.uuid, { caption: e.target.value })}
+                    />
+                  )}
+                </div>
               </div>
             );
           }
@@ -1117,7 +1404,7 @@ export default function BlockStreamEditor({
                 >
                   <GitBranch size={13} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {summarizeLogicRule(b0, refFields)}
+                    {summarizeLogicRule(b0, refFields, units)}
                   </span>
                 </button>
                 {isOpen && (
@@ -1127,6 +1414,7 @@ export default function BlockStreamEditor({
                     refFields={refFields}
                     pagesCount={pagesCount}
                     onUpdatePayload={(nextPayload) => updateBlockPayload(b0.uuid, nextPayload)}
+                    onCreateCalculatedField={() => createCalculatedFieldBefore(b0.uuid)}
                     onClose={() => toggleExpanded(b0.uuid)}
                   />
                 )}
@@ -1149,7 +1437,7 @@ export default function BlockStreamEditor({
                 </button>
                 {isOpen && (
                   <div className="system-drawer">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                       <span style={{ fontSize: 12, fontWeight: 600 }}>Calculated variables</span>
                       <div style={{ display: 'inline-flex', gap: 4 }}>
                         <button
@@ -1159,12 +1447,43 @@ export default function BlockStreamEditor({
                             updateBlockPayload(b0.uuid, {
                               fields: [
                                 ...fields,
-                                { uuid: createUuid(), name: 'total', type: 'NUMBER', initialValue: 0 },
+                                { uuid: createUuid(), name: `var_${fields.length + 1}`, type: 'NUMBER', initialValue: 0 },
                               ],
                             })
                           }
                         >
                           <Plus size={12} /> Variable
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => {
+                            const targetVar = fields[0]?.uuid || '';
+                            const preferredField =
+                              refFields.find((f) => f.fieldCategory === 'INPUT_FIELD') || refFields[0] || null;
+                            const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
+                              logicalOperator: 'AND',
+                              conditions: [getSmartDefaultCondition(preferredField)],
+                              actions: [
+                                {
+                                  id: createUuid(),
+                                  type: 'CALCULATE',
+                                  field: targetVar,
+                                  operator: 'ADDITION',
+                                  valueType: 'LITERAL',
+                                  value: 1,
+                                },
+                              ],
+                            });
+                            const pos = bIdx + 1;
+                            const next = [...blocks];
+                            next.splice(pos, 0, logicBlock);
+                            setExpandedSystemIds((prev) => new Set(prev).add(logicBlock.uuid));
+                            commitBlocks(next);
+                            focusAndScrollUnit(logicBlock.uuid);
+                          }}
+                        >
+                          <GitBranch size={12} /> Add rule
                         </button>
                         <button
                           type="button"
@@ -1193,7 +1512,11 @@ export default function BlockStreamEditor({
                           value={cf.type || 'NUMBER'}
                           onChange={(e) => {
                             const copy = [...fields];
-                            copy[idx] = { ...cf, type: e.target.value };
+                            copy[idx] = {
+                              ...cf,
+                              type: e.target.value,
+                              initialValue: e.target.value === 'TEXT' ? '' : 0,
+                            };
                             updateBlockPayload(b0.uuid, { fields: copy });
                           }}
                         >
@@ -1201,23 +1524,40 @@ export default function BlockStreamEditor({
                           <option value="TEXT">Text</option>
                         </select>
                         <input
-                          type="text"
+                          type={(cf.type || 'NUMBER') === 'NUMBER' ? 'number' : 'text'}
                           className="compact-input"
-                          style={{ width: 90 }}
+                          style={{ width: 96 }}
                           placeholder="Initial"
                           value={cf.initialValue ?? 0}
                           onChange={(e) => {
                             const copy = [...fields];
+                            const raw = e.target.value;
                             copy[idx] = {
                               ...cf,
                               initialValue:
                                 (cf.type || 'NUMBER') === 'NUMBER'
-                                  ? Number(e.target.value) || 0
-                                  : e.target.value,
+                                  ? raw === '' || raw === '-'
+                                    ? raw
+                                    : Number(raw)
+                                  : raw,
                             };
                             updateBlockPayload(b0.uuid, { fields: copy });
                           }}
                         />
+                        {fields.length > 1 && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Remove variable"
+                            onClick={() =>
+                              updateBlockPayload(b0.uuid, {
+                                fields: fields.filter((_, i) => i !== idx),
+                              })
+                            }
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1291,6 +1631,20 @@ export default function BlockStreamEditor({
                             updateBlockPayload(b0.uuid, { fields: copy });
                           }}
                         />
+                        {fields.length > 1 && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Remove parameter"
+                            onClick={() =>
+                              updateBlockPayload(b0.uuid, {
+                                fields: fields.filter((_, i) => i !== idx),
+                              })
+                            }
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1301,7 +1655,7 @@ export default function BlockStreamEditor({
           if (b0.type === 'CAPTCHA') {
             return (
               <span className="system-chip">
-                <ShieldCheck size={13} /> Spam honeypot active
+                <ShieldCheck size={13} /> Spam honeypot active (invisible bot guard)
               </span>
             );
           }
@@ -1319,8 +1673,7 @@ export default function BlockStreamEditor({
             <div>
               {unit.titleBlock && (
                 <div className="question-prompt-wrap">
-                  <input
-                    type="text"
+                  <AutoGrow
                     aria-label="Question title"
                     className="bare-input question-prompt-input"
                     placeholder="Type a question..."
@@ -1338,34 +1691,128 @@ export default function BlockStreamEditor({
                 </div>
               )}
 
-              {/* Single-line inputs */}
+              {/* Single-line text / email / phone / link / country inputs */}
               {(wt === 'INPUT_TEXT' ||
                 wt === 'INPUT_EMAIL' ||
-                wt === 'INPUT_NUMBER' ||
                 wt === 'INPUT_PHONE_NUMBER' ||
                 wt === 'INPUT_LINK' ||
-                wt === 'INPUT_DATE' ||
-                wt === 'INPUT_TIME' ||
-                wt === 'RESPONDENT_COUNTRY' ||
-                wt === 'FILE_UPLOAD') && (
+                wt === 'RESPONDENT_COUNTRY') && (
                 <input
                   type="text"
                   aria-label="Edit input placeholder"
                   className="doc-field-box"
                   value={b0.payload?.placeholder ?? ''}
                   placeholder={
-                    wt === 'INPUT_DATE'
-                      ? 'yyyy-mm-dd'
-                      : wt === 'INPUT_TIME'
-                      ? 'hh:mm'
-                      : wt === 'FILE_UPLOAD'
-                      ? 'Choose file or drag here'
-                      : wt === 'RESPONDENT_COUNTRY'
+                    wt === 'RESPONDENT_COUNTRY'
                       ? 'Select country...'
                       : 'Placeholder text (optional)'
                   }
                   onChange={(e) => updateBlockPayload(b0.uuid, { placeholder: e.target.value })}
                 />
+              )}
+
+              {/* Number input with optional min/max bounds */}
+              {wt === 'INPUT_NUMBER' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <input
+                    type="text"
+                    aria-label="Edit number placeholder"
+                    className="doc-field-box"
+                    value={b0.payload?.placeholder ?? ''}
+                    placeholder="Number placeholder (optional)"
+                    onChange={(e) => updateBlockPayload(b0.uuid, { placeholder: e.target.value })}
+                  />
+                  <div className="block-config-inline">
+                    <label className="block-config-field">
+                      <span>Min</span>
+                      <input
+                        type="number"
+                        className="compact-input"
+                        style={{ width: 78 }}
+                        placeholder="Any"
+                        value={b0.payload?.min ?? ''}
+                        onChange={(e) =>
+                          updateBlockPayload(b0.uuid, {
+                            min: e.target.value === '' ? '' : Number(e.target.value),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="block-config-field">
+                      <span>Max</span>
+                      <input
+                        type="number"
+                        className="compact-input"
+                        style={{ width: 78 }}
+                        placeholder="Any"
+                        value={b0.payload?.max ?? ''}
+                        onChange={(e) =>
+                          updateBlockPayload(b0.uuid, {
+                            max: e.target.value === '' ? '' : Number(e.target.value),
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* Date / Time preview boxes */}
+              {(wt === 'INPUT_DATE' || wt === 'INPUT_TIME') && (
+                <div className="doc-field-box doc-field-preview-row" aria-label={wt === 'INPUT_DATE' ? 'Date picker preview' : 'Time picker preview'}>
+                  {wt === 'INPUT_DATE' ? (
+                    <>
+                      <Calendar size={14} color="var(--fg-muted)" />
+                      <span>YYYY-MM-DD (calendar picker)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Clock size={14} color="var(--fg-muted)" />
+                      <span>HH:MM (time picker)</span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* File Upload with accept & maxSizeMb controls */}
+              {wt === 'FILE_UPLOAD' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="editor-upload-preview">
+                    <Upload size={15} color="var(--fg-muted)" />
+                    <span>
+                      Respondents can upload files ({b0.payload?.accept || 'any format'} · max {b0.payload?.maxSizeMb || 10} MB)
+                    </span>
+                  </div>
+                  <div className="block-config-inline">
+                    <label className="block-config-field" style={{ flex: '1 1 180px' }}>
+                      <span>Accepted</span>
+                      <input
+                        type="text"
+                        className="compact-input"
+                        style={{ flex: 1 }}
+                        placeholder=".pdf,.png,.jpg,.docx"
+                        value={b0.payload?.accept ?? '.pdf,.png,.jpg,.docx'}
+                        onChange={(e) => updateBlockPayload(b0.uuid, { accept: e.target.value })}
+                      />
+                    </label>
+                    <label className="block-config-field">
+                      <span>Max MB</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        className="compact-input"
+                        style={{ width: 72 }}
+                        value={b0.payload?.maxSizeMb ?? 10}
+                        onChange={(e) =>
+                          updateBlockPayload(b0.uuid, {
+                            maxSizeMb: Math.max(1, Math.min(100, Number(e.target.value) || 10)),
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
               )}
 
               {wt === 'TEXTAREA' && (
@@ -1379,21 +1826,38 @@ export default function BlockStreamEditor({
                 />
               )}
 
-              {/* Yes / No Toggle */}
+              {/* Yes / No Toggle (inline editable pill labels) */}
               {wt === 'YES_NO' && (
                 <div className="yesno-group">
-                  <span className="yesno-btn" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                    {b0.payload?.yesLabel || 'Yes'}
-                  </span>
-                  <span className="yesno-btn" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                    {b0.payload?.noLabel || 'No'}
-                  </span>
+                  <div className="yesno-btn yesno-edit-pill">
+                    <input
+                      type="text"
+                      aria-label="Yes button label"
+                      className="bare-input"
+                      style={{ fontWeight: 500, fontSize: 14, width: 'auto', minWidth: 56 }}
+                      value={b0.payload?.yesLabel ?? 'Yes'}
+                      placeholder="Yes"
+                      onChange={(e) => updateBlockPayload(b0.uuid, { yesLabel: e.target.value })}
+                    />
+                  </div>
+                  <div className="yesno-btn yesno-edit-pill">
+                    <input
+                      type="text"
+                      aria-label="No button label"
+                      className="bare-input"
+                      style={{ fontWeight: 500, fontSize: 14, width: 'auto', minWidth: 56 }}
+                      value={b0.payload?.noLabel ?? 'No'}
+                      placeholder="No"
+                      onChange={(e) => updateBlockPayload(b0.uuid, { noLabel: e.target.value })}
+                    />
+                  </div>
                 </div>
               )}
 
               {/* Repeatable Table */}
               {wt === 'REPEATABLE_TABLE' && (() => {
                 const cols = Array.isArray(b0.payload?.columns) ? b0.payload.columns : [];
+                const allowAdd = b0.payload?.allowAddRows !== false;
                 return (
                   <div className="repeatable-table-box">
                     <table className="repeatable-table">
@@ -1475,10 +1939,55 @@ export default function BlockStreamEditor({
                         </tr>
                       </tbody>
                     </table>
-                    <div className="repeatable-table-footer">
-                      <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
-                        Respondents can dynamically add rows
-                      </span>
+                    <div className="repeatable-table-footer" style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <label className="block-config-field">
+                        <span>Min rows</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          className="compact-input"
+                          style={{ width: 60, height: 28 }}
+                          value={b0.payload?.minRows ?? 1}
+                          onChange={(e) => {
+                            const nextMin = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                            const curMax = Number(b0.payload?.maxRows ?? 10);
+                            updateBlockPayload(b0.uuid, {
+                              minRows: nextMin,
+                              maxRows: Math.max(nextMin, curMax),
+                            });
+                          }}
+                        />
+                      </label>
+                      <label className="block-config-field">
+                        <span>Max rows</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          className="compact-input"
+                          style={{ width: 60, height: 28 }}
+                          value={b0.payload?.maxRows ?? 10}
+                          onChange={(e) =>
+                            updateBlockPayload(b0.uuid, {
+                              maxRows: Math.max(
+                                Number(b0.payload?.minRows ?? 1),
+                                Math.min(50, Number(e.target.value) || 10)
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="block-config-field" style={{ cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={allowAdd}
+                          onChange={(e) =>
+                            updateBlockPayload(b0.uuid, { allowAddRows: e.target.checked })
+                          }
+                        />
+                        <span>Allow adding rows</span>
+                      </label>
                     </div>
                   </div>
                 );
@@ -1518,6 +2027,17 @@ export default function BlockStreamEditor({
                           }
                         }}
                       />
+                      {unit.blocks.length > 1 && (
+                        <button
+                          type="button"
+                          className="option-remove-btn"
+                          title="Remove option"
+                          aria-label={`Remove option ${oIdx + 1}`}
+                          onClick={() => removeSingleOptionBlock(opt, unit)}
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
                     </div>
                   ))}
                   <div>
@@ -1535,14 +2055,14 @@ export default function BlockStreamEditor({
                 </div>
               )}
 
-              {/* Linear Scale */}
+              {/* Linear Scale with editable min, max, and endpoint labels */}
               {wt === 'LINEAR_SCALE' && (() => {
                 const min = Number(b0.payload?.min ?? 1);
                 const max = Number(b0.payload?.max ?? 10);
                 const nums = [];
                 for (let n = min; n <= Math.min(min + 12, max); n += 1) nums.push(n);
                 return (
-                  <div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div className="scale-pills">
                       {nums.map((n) => (
                         <span
@@ -1554,73 +2074,170 @@ export default function BlockStreamEditor({
                         </span>
                       ))}
                     </div>
+                    <div className="block-config-inline">
+                      <label className="block-config-field">
+                        <span>From</span>
+                        <select
+                          aria-label="Scale minimum"
+                          className="compact-select"
+                          value={min}
+                          onChange={(e) => {
+                            const nextMin = Number(e.target.value);
+                            updateBlockPayload(b0.uuid, {
+                              min: nextMin,
+                              max: Math.max(nextMin + 1, max),
+                            });
+                          }}
+                        >
+                          <option value={0}>0</option>
+                          <option value={1}>1</option>
+                        </select>
+                      </label>
+                      <label className="block-config-field">
+                        <span>To</span>
+                        <select
+                          aria-label="Scale maximum"
+                          className="compact-select"
+                          value={max}
+                          onChange={(e) =>
+                            updateBlockPayload(b0.uuid, { max: Number(e.target.value) })
+                          }
+                        >
+                          {[3, 4, 5, 6, 7, 8, 9, 10].map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <input
+                        type="text"
+                        aria-label="Low endpoint label"
+                        className="compact-input"
+                        style={{ flex: '1 1 120px' }}
+                        placeholder="Low label (e.g. Not likely)"
+                        value={b0.payload?.minLabel ?? ''}
+                        onChange={(e) => updateBlockPayload(b0.uuid, { minLabel: e.target.value })}
+                      />
+                      <input
+                        type="text"
+                        aria-label="High endpoint label"
+                        className="compact-input"
+                        style={{ flex: '1 1 120px' }}
+                        placeholder="High label (e.g. Very likely)"
+                        value={b0.payload?.maxLabel ?? ''}
+                        onChange={(e) => updateBlockPayload(b0.uuid, { maxLabel: e.target.value })}
+                      />
+                    </div>
                   </div>
                 );
               })()}
 
-              {/* Rating */}
-              {wt === 'RATING' && (
-                <div style={{ display: 'inline-flex', gap: 6, fontSize: 22, color: 'var(--fg-faint)' }}>
-                  {Array.from({ length: Number(b0.payload?.maxStars ?? 5) }).map((_, i) => (
-                    <span key={i}>★</span>
-                  ))}
-                </div>
-              )}
+              {/* Rating with editable star count */}
+              {wt === 'RATING' && (() => {
+                const maxStars = Number(b0.payload?.maxStars ?? 5);
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'inline-flex', gap: 6, fontSize: 22, color: 'var(--fg-faint)' }}>
+                      {Array.from({ length: maxStars }).map((_, i) => (
+                        <span key={i}>★</span>
+                      ))}
+                    </div>
+                    <label className="block-config-field">
+                      <span>Stars</span>
+                      <select
+                        aria-label="Maximum stars"
+                        className="compact-select"
+                        value={maxStars}
+                        onChange={(e) =>
+                          updateBlockPayload(b0.uuid, { maxStars: Number(e.target.value) })
+                        }
+                      >
+                        {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                          <option key={n} value={n}>
+                            {n} stars
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                );
+              })()}
 
-              {/* Signature */}
+              {/* Signature (Draw pad + Type mode preview) */}
               {wt === 'SIGNATURE' && (
-                <input
-                  type="text"
-                  className="doc-field-box"
-                  value={b0.payload?.placeholder ?? ''}
-                  placeholder="Type full name to sign"
-                  onChange={(e) => updateBlockPayload(b0.uuid, { placeholder: e.target.value })}
-                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="editor-signature-preview">
+                    <PenTool size={15} color="var(--fg-muted)" />
+                    <span>Respondents can draw on a signature pad or type their full name</span>
+                  </div>
+                  <input
+                    type="text"
+                    aria-label="Typed signature placeholder"
+                    className="doc-field-box"
+                    value={b0.payload?.placeholder ?? ''}
+                    placeholder="Type full name to sign"
+                    onChange={(e) => updateBlockPayload(b0.uuid, { placeholder: e.target.value })}
+                  />
+                </div>
               )}
 
               {/* Payment */}
               {wt === 'PAYMENT' && (
-                <div className="logic-condition-row">
-                  <select
-                    className="compact-select"
-                    value={b0.payload?.currency || 'USD'}
-                    onChange={(e) => updateBlockPayload(b0.uuid, { currency: e.target.value })}
-                  >
-                    <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                    <option value="GBP">GBP</option>
-                    <option value="MYR">MYR</option>
-                    <option value="SGD">SGD</option>
-                  </select>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="logic-condition-row">
+                    <select
+                      aria-label="Currency"
+                      className="compact-select"
+                      value={b0.payload?.currency || 'USD'}
+                      onChange={(e) => updateBlockPayload(b0.uuid, { currency: e.target.value })}
+                    >
+                      <option value="USD">USD</option>
+                      <option value="EUR">EUR</option>
+                      <option value="GBP">GBP</option>
+                      <option value="MYR">MYR</option>
+                      <option value="SGD">SGD</option>
+                    </select>
+                    <input
+                      type="number"
+                      aria-label="Base amount"
+                      className="compact-input"
+                      style={{ width: 90 }}
+                      value={b0.payload?.baseAmount ?? 29}
+                      onChange={(e) =>
+                        updateBlockPayload(b0.uuid, { baseAmount: Number(e.target.value) })
+                      }
+                    />
+                    <select
+                      aria-label="Calculated amount source"
+                      className="compact-select"
+                      value={b0.payload?.amountFieldUuid || ''}
+                      onChange={(e) =>
+                        updateBlockPayload(b0.uuid, { amountFieldUuid: e.target.value })
+                      }
+                    >
+                      <option value="">Fixed amount</option>
+                      {refFields
+                        .filter((f) => f.fieldCategory === 'CALCULATED_FIELD')
+                        .map((cf) => (
+                          <option key={cf.uuid} value={cf.uuid}>
+                            From @{cf.label}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                   <input
-                    type="number"
-                    className="compact-input"
-                    style={{ width: 90 }}
-                    value={b0.payload?.baseAmount ?? 29}
-                    onChange={(e) =>
-                      updateBlockPayload(b0.uuid, { baseAmount: Number(e.target.value) })
-                    }
+                    type="text"
+                    aria-label="Payment description"
+                    className="doc-field-box"
+                    placeholder="Checkout description (e.g. Registration fee)"
+                    value={b0.payload?.description ?? ''}
+                    onChange={(e) => updateBlockPayload(b0.uuid, { description: e.target.value })}
                   />
-                  <select
-                    className="compact-select"
-                    value={b0.payload?.amountFieldUuid || ''}
-                    onChange={(e) =>
-                      updateBlockPayload(b0.uuid, { amountFieldUuid: e.target.value })
-                    }
-                  >
-                    <option value="">Fixed amount</option>
-                    {refFields
-                      .filter((f) => f.fieldCategory === 'CALCULATED_FIELD')
-                      .map((cf) => (
-                        <option key={cf.uuid} value={cf.uuid}>
-                          From @{cf.label}
-                        </option>
-                      ))}
-                  </select>
                 </div>
               )}
 
-              {/* Matrix */}
+              {/* Matrix (with full +Row, +Col, and remove controls) */}
               {wt === 'MATRIX' && (() => {
                 const mRows = unit.blocks.filter((x) => x.type === 'MATRIX_ROW');
                 const mCols = unit.blocks.filter((x) => x.type === 'MATRIX_COLUMN');
@@ -1630,43 +2247,93 @@ export default function BlockStreamEditor({
                       <thead>
                         <tr>
                           <th />
-                          {mCols.map((c) => (
+                          {mCols.map((c, cIdx) => (
                             <th key={c.uuid} style={{ textAlign: 'center' }}>
-                              <input
-                                type="text"
-                                className="bare-input"
-                                style={{ textAlign: 'center', fontWeight: 600 }}
-                                value={c.payload?.text ?? ''}
-                                onChange={(e) =>
-                                  updateBlockPayload(c.uuid, { text: e.target.value })
-                                }
-                              />
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 2, justifyContent: 'center' }}>
+                                <input
+                                  type="text"
+                                  aria-label={`Matrix column ${cIdx + 1}`}
+                                  className="bare-input"
+                                  style={{ textAlign: 'center', fontWeight: 600, fontSize: 12.5 }}
+                                  value={c.payload?.text ?? ''}
+                                  placeholder={`Col ${cIdx + 1}`}
+                                  onChange={(e) =>
+                                    updateBlockPayload(c.uuid, { text: e.target.value })
+                                  }
+                                />
+                                {mCols.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className="gutter-icon danger"
+                                    title="Remove column"
+                                    onClick={() => removeMatrixMember(c.uuid, unit, 'MATRIX_COLUMN')}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
                             </th>
                           ))}
+                          <th style={{ width: 82 }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs"
+                              onClick={() => addMatrixMember(unit, 'MATRIX_COLUMN')}
+                            >
+                              + Col
+                            </button>
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
-                        {mRows.map((r) => (
+                        {mRows.map((r, rIdx) => (
                           <tr key={r.uuid}>
                             <td>
-                              <input
-                                type="text"
-                                className="bare-input"
-                                value={r.payload?.text ?? ''}
-                                onChange={(e) =>
-                                  updateBlockPayload(r.uuid, { text: e.target.value })
-                                }
-                              />
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                <input
+                                  type="text"
+                                  aria-label={`Matrix row ${rIdx + 1}`}
+                                  className="bare-input"
+                                  value={r.payload?.text ?? ''}
+                                  placeholder={`Row ${rIdx + 1}`}
+                                  onChange={(e) =>
+                                    updateBlockPayload(r.uuid, { text: e.target.value })
+                                  }
+                                />
+                                {mRows.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className="gutter-icon danger"
+                                    title="Remove row"
+                                    onClick={() => removeMatrixMember(r.uuid, unit, 'MATRIX_ROW')}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
                             </td>
                             {mCols.map((c) => (
                               <td key={c.uuid} style={{ textAlign: 'center' }}>
                                 <span className="doc-radio-dot" style={{ display: 'inline-block' }} />
                               </td>
                             ))}
+                            <td />
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                    <div className="repeatable-table-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        onClick={() => addMatrixMember(unit, 'MATRIX_ROW')}
+                      >
+                        <Plus size={12} /> Add row
+                      </button>
+                      <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                        {mRows.length} rows × {mCols.length} columns
+                      </span>
+                    </div>
                   </div>
                 );
               })()}
@@ -1779,31 +2446,20 @@ export default function BlockStreamEditor({
             <button
               type="button"
               className="quick-action-link slash-open-trigger"
-              onClick={(e) => openSlashMenuAt(e.currentTarget, blocks.length - 1)}
+              onClick={(e) => {
+                const tyIdx = blocks.findIndex(
+                  (b) => b.type === 'PAGE_BREAK' && Boolean(b.payload?.isThankYouPage)
+                );
+                const insertAfter = tyIdx > 0 ? tyIdx - 1 : blocks.length - 1;
+                openSlashMenuAt(e.currentTarget, insertAfter);
+              }}
             >
               <Plus size={13} /> Insert block
             </button>
             <button
               type="button"
               className="quick-action-link"
-              onClick={() => {
-                const logicBlock = createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
-                  logicalOperator: 'AND',
-                  conditions: [
-                    {
-                      id: createUuid(),
-                      kind: 'SINGLE',
-                      fieldUuid: refFields[0]?.uuid || '',
-                      operator: 'IS',
-                      valueType: 'LITERAL',
-                      value: '',
-                    },
-                  ],
-                  actions: [{ id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [] }],
-                });
-                setExpandedSystemIds((prev) => new Set(prev).add(logicBlock.uuid));
-                commitBlocks([...blocks, logicBlock]);
-              }}
+              onClick={insertLogicQuickAction}
             >
               <GitBranch size={13} /> Add logic
             </button>
@@ -1969,19 +2625,28 @@ export default function BlockStreamEditor({
               Insert answer (@mention)
             </div>
             <div className="slash-items">
-              {refFields.map((f) => (
-                <button
-                  key={f.uuid}
-                  type="button"
-                  className="slash-item"
-                  onClick={() =>
-                    insertMentionToken(mentionState.targetBlockUuid, `{{@${f.uuid}|}}`)
-                  }
-                >
-                  <span className="slash-item-title">@{f.label}</span>
-                  <span className="kbd-hint">{f.fieldCategory.replace('_FIELD', '')}</span>
-                </button>
-              ))}
+              {refFields.map((f) => {
+                const cleanLabel = (f.label || '').trim();
+                const isUniqueLabel =
+                  cleanLabel &&
+                  !cleanLabel.includes('|') &&
+                  !cleanLabel.includes('}') &&
+                  refFields.filter((other) => (other.label || '').trim().toLowerCase() === cleanLabel.toLowerCase()).length === 1;
+                const tokenRef = isUniqueLabel ? cleanLabel : f.uuid;
+                return (
+                  <button
+                    key={f.uuid}
+                    type="button"
+                    className="slash-item"
+                    onClick={() =>
+                      insertMentionToken(mentionState.targetBlockUuid, `{{@${tokenRef}|}}`)
+                    }
+                  >
+                    <span className="slash-item-title">@{f.label}</span>
+                    <span className="kbd-hint">{f.fieldCategory.replace('_FIELD', '')}</span>
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 className="slash-item"

@@ -4,6 +4,8 @@ An open-source, minimalist document-first form builder. Write forms like a docum
 
 Built and maintained by **Malim AI Labs Social Enterprise**.
 
+> **First time using isiform?** Read the **[Complete User Guide (`GUIDE.md`)](GUIDE.md)** for visual walkthroughs of the editor, all 41 blocks, conditional logic, answer piping, and E2EE Storage Mode.
+
 ---
 
 ## Features

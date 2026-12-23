@@ -1,13 +1,64 @@
 import React from 'react';
-import { Plus, Trash2, Layers } from 'lucide-react';
+import { Plus, Trash2, Layers, X } from 'lucide-react';
 import {
   createUuid,
   OPERATOR_LABELS,
   getOperatorsForWidgetType,
   COMPARISON_OPERATORS,
+  COUNTRIES,
 } from '../../shared/engine.js';
 
 const NO_VALUE_OPERATORS = new Set(['IS_EMPTY', 'IS_NOT_EMPTY']);
+const MULTI_VALUE_OPERATORS = new Set(['IS_ANY_OF', 'IS_NOT_ANY_OF', 'IS_EVERY_OF']);
+const SINGLE_OPTION_OPERATORS = new Set(['IS', 'IS_NOT', 'CONTAINS', 'DOES_NOT_CONTAIN']);
+const NUMERIC_WIDGET_TYPES = new Set([
+  'INPUT_NUMBER',
+  'LINEAR_SCALE',
+  'RATING',
+  'PAYMENT',
+]);
+
+function getDefaultOperatorForField(field) {
+  if (!field) return 'IS';
+  const ops = getOperatorsForWidgetType(field.widgetType);
+  return ops[0] || 'IS';
+}
+
+function getDefaultValueForField(field, operator) {
+  if (!field || NO_VALUE_OPERATORS.has(operator)) return '';
+  if (field.options?.length > 0 && SINGLE_OPTION_OPERATORS.has(operator)) {
+    return field.options[0].text || '';
+  }
+  return '';
+}
+
+function getCanonicalTargetId(unit) {
+  return unit.kind === 'QUESTION_WIDGET' || unit.kind === 'INPUT_WIDGET'
+    ? unit.groupUuid
+    : unit.unitId;
+}
+
+function getTargetLabel(unit, fallbackIdx) {
+  const title = unit.titleBlock?.payload?.text?.trim();
+  if (title) return title;
+  const text = unit.blocks?.[0]?.payload?.text?.trim();
+  if (text) return text.length > 42 ? `${text.slice(0, 42)}…` : text;
+  const caption = unit.blocks?.[0]?.payload?.caption?.trim();
+  if (caption) return caption;
+  const niceType = String(unit.widgetType || 'Block')
+    .replaceAll('_', ' ')
+    .toLowerCase();
+  return `${niceType.charAt(0).toUpperCase()}${niceType.slice(1)} #${fallbackIdx + 1}`;
+}
+
+function parseMultiTokens(val) {
+  if (Array.isArray(val)) return val.map((v) => String(v)).filter(Boolean);
+  if (typeof val !== 'string' || !val.trim()) return [];
+  return val
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, onRemoveNode }) {
   const conditions = Array.isArray(node.conditions) ? node.conditions : [];
@@ -25,6 +76,9 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
 
   const wrapInGroup = (idx) => {
     const target = conditions[idx];
+    const defaultField =
+      refFields.find((f) => f.uuid === target.fieldUuid) || refFields[0] || null;
+    const defaultOp = getDefaultOperatorForField(defaultField);
     updateChild(idx, {
       id: createUuid(),
       kind: 'GROUP',
@@ -34,16 +88,18 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
         {
           id: createUuid(),
           kind: 'SINGLE',
-          fieldUuid: target.fieldUuid || (refFields[0]?.uuid ?? ''),
-          operator: 'IS',
+          fieldUuid: defaultField?.uuid || '',
+          operator: defaultOp,
           valueType: 'LITERAL',
-          value: '',
+          value: getDefaultValueForField(defaultField, defaultOp),
         },
       ],
     });
   };
 
   const addSingleCondition = () => {
+    const defaultField = refFields[0] || null;
+    const defaultOp = getDefaultOperatorForField(defaultField);
     onChangeNode({
       ...node,
       conditions: [
@@ -51,10 +107,10 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
         {
           id: createUuid(),
           kind: 'SINGLE',
-          fieldUuid: refFields[0]?.uuid || '',
-          operator: 'IS',
+          fieldUuid: defaultField?.uuid || '',
+          operator: defaultOp,
           valueType: 'LITERAL',
-          value: '',
+          value: getDefaultValueForField(defaultField, defaultOp),
         },
       ],
     });
@@ -91,6 +147,12 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
         </div>
       </div>
 
+      {refFields.length === 0 && (
+        <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>
+          Add at least one question or variable above to build conditions.
+        </div>
+      )}
+
       {conditions.map((cond, idx) => {
         if (cond.kind === 'GROUP' || Array.isArray(cond.conditions)) {
           return (
@@ -115,6 +177,15 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
 
         const hideValue = NO_VALUE_OPERATORS.has(cond.operator);
         const isFieldRef = cond.valueType === 'FIELD_REFERENCE';
+        const isNumericField =
+          selectedField &&
+          (NUMERIC_WIDGET_TYPES.has(selectedField.widgetType) ||
+            (selectedField.widgetType === 'CALCULATED_FIELDS' &&
+              selectedField.valueDataType !== 'TEXT'));
+        const hasOptions = Boolean(selectedField?.options?.length > 0);
+        const isMultiOptionPicker = hasOptions && MULTI_VALUE_OPERATORS.has(cond.operator);
+        const isSingleOptionPicker = hasOptions && SINGLE_OPTION_OPERATORS.has(cond.operator);
+        const isCountryPicker = selectedField?.widgetType === 'RESPONDENT_COUNTRY';
 
         return (
           <div key={cond.id || idx} className="logic-condition-row">
@@ -123,12 +194,16 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
               className="compact-select"
               value={cond.fieldUuid || ''}
               onChange={(e) => {
-                const nextField = refFields.find((f) => f.uuid === e.target.value);
-                const nextOps = nextField ? getOperatorsForWidgetType(nextField.widgetType) : COMPARISON_OPERATORS;
+                const nextField = refFields.find((f) => f.uuid === e.target.value) || null;
+                const nextOps = nextField
+                  ? getOperatorsForWidgetType(nextField.widgetType)
+                  : COMPARISON_OPERATORS;
+                const nextOp = nextOps.includes(cond.operator) ? cond.operator : nextOps[0];
                 updateChild(idx, {
                   ...cond,
                   fieldUuid: e.target.value,
-                  operator: nextOps.includes(cond.operator) ? cond.operator : nextOps[0],
+                  operator: nextOp,
+                  value: getDefaultValueForField(nextField, nextOp),
                 });
               }}
             >
@@ -144,7 +219,18 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
               aria-label="Comparison operator"
               className="compact-select"
               value={cond.operator || 'IS'}
-              onChange={(e) => updateChild(idx, { ...cond, operator: e.target.value })}
+              onChange={(e) => {
+                const nextOp = e.target.value;
+                const patch = { ...cond, operator: nextOp };
+                if (
+                  hasOptions &&
+                  SINGLE_OPTION_OPERATORS.has(nextOp) &&
+                  (!cond.value || String(cond.value).includes(','))
+                ) {
+                  patch.value = selectedField.options[0]?.text || '';
+                }
+                updateChild(idx, patch);
+              }}
             >
               {operatorList.map((op) => (
                 <option key={op} value={op}>
@@ -171,21 +257,82 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
                       </option>
                     ))}
                   </select>
-                ) : selectedField?.options?.length > 0 &&
-                  (cond.operator === 'IS' || cond.operator === 'IS_NOT') ? (
+                ) : isSingleOptionPicker ? (
                   <select
                     aria-label="Comparison option value"
                     className="compact-select"
                     value={cond.value ?? ''}
                     onChange={(e) => updateChild(idx, { ...cond, value: e.target.value })}
                   >
-                    <option value="">Value...</option>
+                    <option value="">Select option...</option>
                     {selectedField.options.map((opt) => (
                       <option key={opt.uuid} value={opt.text}>
                         {opt.text}
                       </option>
                     ))}
                   </select>
+                ) : isMultiOptionPicker ? (
+                  <div className="logic-chip-picker" role="group" aria-label="Select matching options">
+                    {selectedField.options.map((opt) => {
+                      const picked = parseMultiTokens(cond.value);
+                      const active = picked.includes(opt.text);
+                      return (
+                        <button
+                          key={opt.uuid}
+                          type="button"
+                          className={`logic-mini-chip ${active ? 'active' : ''}`}
+                          onClick={() => {
+                            const nextArr = active
+                              ? picked.filter((x) => x !== opt.text)
+                              : [...picked, opt.text];
+                            updateChild(idx, { ...cond, value: nextArr.join(', ') });
+                          }}
+                        >
+                          {opt.text}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : isCountryPicker && SINGLE_OPTION_OPERATORS.has(cond.operator) ? (
+                  <select
+                    aria-label="Country comparison value"
+                    className="compact-select"
+                    value={cond.value ?? ''}
+                    onChange={(e) => updateChild(idx, { ...cond, value: e.target.value })}
+                  >
+                    <option value="">Select country...</option>
+                    {COUNTRIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                ) : selectedField?.widgetType === 'INPUT_DATE' ? (
+                  <input
+                    type="date"
+                    aria-label="Comparison date"
+                    className="compact-input"
+                    value={cond.value ?? ''}
+                    onChange={(e) => updateChild(idx, { ...cond, value: e.target.value })}
+                  />
+                ) : selectedField?.widgetType === 'INPUT_TIME' ? (
+                  <input
+                    type="time"
+                    aria-label="Comparison time"
+                    className="compact-input"
+                    value={cond.value ?? ''}
+                    onChange={(e) => updateChild(idx, { ...cond, value: e.target.value })}
+                  />
+                ) : isNumericField ? (
+                  <input
+                    type="number"
+                    aria-label="Numeric comparison value"
+                    className="compact-input"
+                    style={{ width: 96 }}
+                    placeholder="0"
+                    value={cond.value ?? ''}
+                    onChange={(e) => updateChild(idx, { ...cond, value: e.target.value })}
+                  />
                 ) : (
                   <input
                     type="text"
@@ -200,6 +347,7 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
                 <button
                   type="button"
                   className="btn btn-outline btn-xs"
+                  title="Switch between literal value and comparing against another field"
                   onClick={() =>
                     updateChild(idx, {
                       ...cond,
@@ -222,7 +370,12 @@ function ConditionNodeEditor({ node, isRoot = false, refFields, onChangeNode, on
             </button>
 
             {conditions.length > 1 && (
-              <button type="button" className="icon-btn" onClick={() => removeChild(idx)}>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Remove condition"
+                onClick={() => removeChild(idx)}
+              >
                 <Trash2 size={12} />
               </button>
             )}
@@ -239,17 +392,31 @@ export default function LogicBlockEditor({
   refFields,
   pagesCount,
   onUpdatePayload,
+  onCreateCalculatedField,
   onClose,
 }) {
   const payload = block.payload || {};
   const actions = Array.isArray(payload.actions) ? payload.actions : [];
   const calcFields = refFields.filter((f) => f.fieldCategory === 'CALCULATED_FIELD');
+
   const targetableUnits = units.filter(
     (u) =>
       u.widgetType !== 'CONDITIONAL_LOGIC' &&
+      u.widgetType !== 'HIDDEN_FIELDS' &&
+      u.widgetType !== 'CALCULATED_FIELDS' &&
+      u.widgetType !== 'CAPTCHA' &&
       u.widgetType !== 'PAGE_BREAK' &&
       u.widgetType !== 'FORM_TITLE'
   );
+
+  const unitLabelById = new Map();
+  targetableUnits.forEach((u, idx) => {
+    const label = getTargetLabel(u, idx);
+    unitLabelById.set(getCanonicalTargetId(u), label);
+    unitLabelById.set(u.groupUuid, label);
+    unitLabelById.set(u.unitId, label);
+    u.allBlockUuids.forEach((id) => unitLabelById.set(id, label));
+  });
 
   const updateAction = (idx, nextAction) => {
     const next = [...actions];
@@ -267,6 +434,8 @@ export default function LogicBlockEditor({
   const removeAction = (idx) => {
     onUpdatePayload({ ...payload, actions: actions.filter((_, i) => i !== idx) });
   };
+
+  const hasShowAction = actions.some((a) => a.type === 'SHOW_BLOCKS');
 
   return (
     <div className="system-drawer">
@@ -307,6 +476,16 @@ export default function LogicBlockEditor({
 
         {actions.map((act, idx) => {
           const actType = act.type || 'SHOW_BLOCKS';
+          const blockKey = actType === 'SHOW_BLOCKS' ? 'showBlocks' : 'hideBlocks';
+          const selectedTargetIds = Array.isArray(act[blockKey])
+            ? act[blockKey].filter(Boolean)
+            : [];
+          const selectedSet = new Set(selectedTargetIds);
+          const availableTargets = targetableUnits.filter((u) => {
+            const cid = getCanonicalTargetId(u);
+            return !selectedSet.has(cid) && !selectedSet.has(u.groupUuid) && !selectedSet.has(u.unitId);
+          });
+
           return (
             <div key={act.id || idx} className="logic-action-row">
               <select
@@ -321,7 +500,7 @@ export default function LogicBlockEditor({
                     showBlocks: [],
                     hideBlocks: [],
                     requireAnswer: '',
-                    jumpToPage: 0,
+                    jumpToPage: pagesCount > 1 ? 1 : 'THANK_YOU',
                     field: calcFields[0]?.uuid || '',
                     operator: 'ADDITION',
                     valueType: 'LITERAL',
@@ -329,8 +508,8 @@ export default function LogicBlockEditor({
                   });
                 }}
               >
-                <option value="SHOW_BLOCKS">Show block</option>
-                <option value="HIDE_BLOCKS">Hide block</option>
+                <option value="SHOW_BLOCKS">Show blocks</option>
+                <option value="HIDE_BLOCKS">Hide blocks</option>
                 <option value="REQUIRE_ANSWER">Require answer</option>
                 <option value="CALCULATE">Calculate variable</option>
                 <option value="JUMP_TO_PAGE">Jump to page</option>
@@ -338,31 +517,52 @@ export default function LogicBlockEditor({
               </select>
 
               {(actType === 'SHOW_BLOCKS' || actType === 'HIDE_BLOCKS') && (
-                <select
-                  aria-label="Target block"
-                  className="compact-select"
-                  value={
-                    (actType === 'SHOW_BLOCKS' ? act.showBlocks?.[0] : act.hideBlocks?.[0]) || ''
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value ? [e.target.value] : [];
-                    updateAction(
-                      idx,
-                      actType === 'SHOW_BLOCKS'
-                        ? { ...act, showBlocks: val }
-                        : { ...act, hideBlocks: val }
-                    );
-                  }}
-                >
-                  <option value="">Select block...</option>
-                  {targetableUnits.map((u, uIdx) => (
-                    <option key={u.unitId} value={u.groupUuid}>
-                      {u.titleBlock?.payload?.text ||
-                        u.blocks[0]?.payload?.text ||
-                        `${u.widgetType} #${uIdx + 1}`}
-                    </option>
+                <div className="logic-targets-wrap">
+                  {selectedTargetIds.map((tId) => (
+                    <span key={tId} className="logic-target-chip">
+                      <span>{unitLabelById.get(tId) || 'Block'}</span>
+                      <button
+                        type="button"
+                        className="logic-chip-remove"
+                        aria-label={`Remove ${unitLabelById.get(tId) || 'block'}`}
+                        onClick={() =>
+                          updateAction(idx, {
+                            ...act,
+                            [blockKey]: selectedTargetIds.filter((id) => id !== tId),
+                          })
+                        }
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
                   ))}
-                </select>
+
+                  {availableTargets.length > 0 && (
+                    <select
+                      aria-label={
+                        selectedTargetIds.length > 0 ? 'Add another target block' : 'Target block'
+                      }
+                      className="compact-select"
+                      value=""
+                      onChange={(e) => {
+                        if (!e.target.value) return;
+                        updateAction(idx, {
+                          ...act,
+                          [blockKey]: [...selectedTargetIds, e.target.value],
+                        });
+                      }}
+                    >
+                      <option value="">
+                        {selectedTargetIds.length > 0 ? '+ Add block...' : 'Select block...'}
+                      </option>
+                      {availableTargets.map((u, uIdx) => (
+                        <option key={u.unitId} value={getCanonicalTargetId(u)}>
+                          {getTargetLabel(u, uIdx)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               )}
 
               {actType === 'REQUIRE_ANSWER' && (
@@ -387,7 +587,7 @@ export default function LogicBlockEditor({
                 <select
                   aria-label="Jump destination"
                   className="compact-select"
-                  value={act.jumpToPage ?? 0}
+                  value={act.jumpToPage ?? (pagesCount > 1 ? 1 : 'THANK_YOU')}
                   onChange={(e) =>
                     updateAction(idx, {
                       ...act,
@@ -407,81 +607,117 @@ export default function LogicBlockEditor({
 
               {actType === 'CALCULATE' && (
                 <>
-                  <select
-                    aria-label="Calculated variable"
-                    className="compact-select"
-                    value={act.field || ''}
-                    onChange={(e) => updateAction(idx, { ...act, field: e.target.value })}
-                  >
-                    <option value="">Variable...</option>
-                    {calcFields.map((cf) => (
-                      <option key={cf.uuid} value={cf.uuid}>
-                        {cf.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Math operator"
-                    className="compact-select"
-                    value={act.operator || 'ADDITION'}
-                    onChange={(e) => updateAction(idx, { ...act, operator: e.target.value })}
-                  >
-                    <option value="ASSIGNMENT">=</option>
-                    <option value="ADDITION">+</option>
-                    <option value="SUBTRACTION">-</option>
-                    <option value="MULTIPLICATION">*</option>
-                    <option value="DIVISION">/</option>
-                  </select>
-                  {act.valueType === 'FIELD_REFERENCE' ? (
-                    <select
-                      aria-label="Operand field"
-                      className="compact-select"
-                      value={act.referenceFieldUuid || ''}
-                      onChange={(e) =>
-                        updateAction(idx, { ...act, referenceFieldUuid: e.target.value })
-                      }
-                    >
-                      <option value="">@Field...</option>
-                      {refFields.map((f) => (
-                        <option key={f.uuid} value={f.uuid}>
-                          @{f.label}
-                        </option>
-                      ))}
-                    </select>
+                  {calcFields.length === 0 ? (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                        No calculated variables yet.
+                      </span>
+                      {onCreateCalculatedField && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-xs"
+                          onClick={() => {
+                            const createdUuid = onCreateCalculatedField();
+                            if (createdUuid) {
+                              updateAction(idx, { ...act, field: createdUuid });
+                            }
+                          }}
+                        >
+                          <Plus size={12} /> Create variable
+                        </button>
+                      )}
+                    </div>
                   ) : (
-                    <input
-                      type="text"
-                      aria-label="Operand value"
-                      className="compact-input"
-                      style={{ width: 76 }}
-                      value={act.value ?? ''}
-                      onChange={(e) => updateAction(idx, { ...act, value: e.target.value })}
-                    />
+                    <>
+                      <select
+                        aria-label="Calculated variable"
+                        className="compact-select"
+                        value={act.field || ''}
+                        onChange={(e) => updateAction(idx, { ...act, field: e.target.value })}
+                      >
+                        <option value="">Variable...</option>
+                        {calcFields.map((cf) => (
+                          <option key={cf.uuid} value={cf.uuid}>
+                            {cf.label}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Math operator"
+                        className="compact-select"
+                        value={act.operator || 'ADDITION'}
+                        onChange={(e) => updateAction(idx, { ...act, operator: e.target.value })}
+                      >
+                        <option value="ASSIGNMENT">=</option>
+                        <option value="ADDITION">+</option>
+                        <option value="SUBTRACTION">-</option>
+                        <option value="MULTIPLICATION">*</option>
+                        <option value="DIVISION">/</option>
+                      </select>
+                      {act.valueType === 'FIELD_REFERENCE' ? (
+                        <select
+                          aria-label="Operand field"
+                          className="compact-select"
+                          value={act.referenceFieldUuid || ''}
+                          onChange={(e) =>
+                            updateAction(idx, { ...act, referenceFieldUuid: e.target.value })
+                          }
+                        >
+                          <option value="">@Field...</option>
+                          {refFields.map((f) => (
+                            <option key={f.uuid} value={f.uuid}>
+                              @{f.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          aria-label="Operand value"
+                          className="compact-input"
+                          style={{ width: 84 }}
+                          placeholder="0"
+                          value={act.value ?? ''}
+                          onChange={(e) => updateAction(idx, { ...act, value: e.target.value })}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-xs"
+                        onClick={() =>
+                          updateAction(idx, {
+                            ...act,
+                            valueType:
+                              act.valueType === 'FIELD_REFERENCE' ? 'LITERAL' : 'FIELD_REFERENCE',
+                          })
+                        }
+                      >
+                        {act.valueType === 'FIELD_REFERENCE' ? '@Field' : 'Literal'}
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-xs"
-                    onClick={() =>
-                      updateAction(idx, {
-                        ...act,
-                        valueType:
-                          act.valueType === 'FIELD_REFERENCE' ? 'LITERAL' : 'FIELD_REFERENCE',
-                      })
-                    }
-                  >
-                    {act.valueType === 'FIELD_REFERENCE' ? '@Field' : 'Literal'}
-                  </button>
                 </>
               )}
 
               {actions.length > 1 && (
-                <button type="button" className="icon-btn" onClick={() => removeAction(idx)}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Remove action"
+                  onClick={() => removeAction(idx)}
+                >
                   <Trash2 size={12} />
                 </button>
               )}
             </div>
           );
         })}
+
+        {hasShowAction && (
+          <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+            Blocks targeted by “Show blocks” stay hidden until this rule matches.
+          </div>
+        )}
       </div>
     </div>
   );

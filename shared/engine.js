@@ -100,6 +100,61 @@ export const INPUT_PRIMITIVE_TYPES = new Set([
   'REPEATABLE_TABLE',
 ]);
 
+export const COUNTRIES = Object.freeze([
+  'Malaysia',
+  'Singapore',
+  'Indonesia',
+  'Thailand',
+  'Philippines',
+  'Vietnam',
+  'Brunei',
+  'Australia',
+  'New Zealand',
+  'Japan',
+  'South Korea',
+  'India',
+  'China',
+  'Hong Kong',
+  'Taiwan',
+  'United Arab Emirates',
+  'Saudi Arabia',
+  'United Kingdom',
+  'United States',
+  'Canada',
+  'Germany',
+  'France',
+  'Netherlands',
+  'Spain',
+  'Italy',
+  'Switzerland',
+  'Sweden',
+  'Norway',
+  'Denmark',
+  'Finland',
+  'Ireland',
+  'Belgium',
+  'Austria',
+  'Poland',
+  'Portugal',
+  'Turkey',
+  'Brazil',
+  'Mexico',
+  'Argentina',
+  'Chile',
+  'Colombia',
+  'South Africa',
+  'Nigeria',
+  'Kenya',
+  'Egypt',
+  'Pakistan',
+  'Bangladesh',
+  'Sri Lanka',
+  'Cambodia',
+  'Myanmar',
+  'Laos',
+  'Other',
+]);
+
 export const COMPARISON_OPERATORS = Object.freeze([
   'IS',
   'IS_NOT',
@@ -1107,6 +1162,7 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
   units.forEach((u) => {
     u.allBlockUuids.forEach((bUuid) => blockToUnitId.set(bUuid, u.unitId));
     blockToUnitId.set(u.groupUuid, u.unitId);
+    blockToUnitId.set(u.unitId, u.unitId);
 
     const hiddenByDefault =
       Boolean(u.titleBlock?.payload?.isHidden) ||
@@ -1115,6 +1171,34 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
 
     const requiredByDefault = u.blocks.some((b) => Boolean(b.payload?.isRequired));
     unitRequired.set(u.unitId, requiredByDefault);
+  });
+
+  // Auto-hide units targeted by SHOW_BLOCKS (unless also targeted by HIDE_BLOCKS)
+  // so creating a "When X -> Show block Y" rule works immediately without manual "Hide by default".
+  const shownByRuleUnitIds = new Set();
+  const hiddenByRuleUnitIds = new Set();
+  blocks.forEach((block) => {
+    if (block.type !== 'CONDITIONAL_LOGIC') return;
+    const actions = Array.isArray(block.payload?.actions) ? block.payload.actions : [];
+    actions.forEach((action) => {
+      if (!action) return;
+      if (action.type === 'SHOW_BLOCKS') {
+        (action.showBlocks || []).forEach((targetId) => {
+          const uId = blockToUnitId.get(targetId) || targetId;
+          if (unitVisibility.has(uId)) shownByRuleUnitIds.add(uId);
+        });
+      } else if (action.type === 'HIDE_BLOCKS') {
+        (action.hideBlocks || []).forEach((targetId) => {
+          const uId = blockToUnitId.get(targetId) || targetId;
+          if (unitVisibility.has(uId)) hiddenByRuleUnitIds.add(uId);
+        });
+      }
+    });
+  });
+  shownByRuleUnitIds.forEach((uId) => {
+    if (!hiddenByRuleUnitIds.has(uId)) {
+      unitVisibility.set(uId, false);
+    }
   });
 
   const labelToUuid = new Map();
@@ -1321,6 +1405,8 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
     });
   }
 
+  const hasCaptcha = blocks.some((b) => b.type === 'CAPTCHA');
+
   return {
     blocks,
     units,
@@ -1335,6 +1421,7 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
     unitRequired,
     completionDisabled,
     matchedRuleUuids,
+    hasCaptcha,
     getValueByFieldUuid,
   };
 }
@@ -1424,13 +1511,91 @@ export function evaluateFieldValidity(unit, rawValue) {
     } catch {
       return { valid: false, reason: 'FORMAT', message: 'Please enter a valid URL' };
     }
+  } else if (widgetType === 'INPUT_PHONE_NUMBER') {
+    const str = String(rawValue).trim();
+    const digitsOnly = str.replace(/\D/g, '');
+    if (!/^[+\d\s\-().]+$/.test(str) || digitsOnly.length < 6 || digitsOnly.length > 16) {
+      return { valid: false, reason: 'FORMAT', message: 'Please enter a valid phone number' };
+    }
   } else if (widgetType === 'INPUT_NUMBER') {
-    if (Number.isNaN(toNumber(rawValue))) {
+    const n = toNumber(rawValue);
+    if (Number.isNaN(n)) {
       return { valid: false, reason: 'FORMAT', message: 'Please enter a valid number' };
+    }
+    const payload = unit.blocks?.[0]?.payload || {};
+    if (payload.min !== undefined && payload.min !== '' && n < Number(payload.min)) {
+      return { valid: false, reason: 'FORMAT', message: `Value must be at least ${payload.min}` };
+    }
+    if (payload.max !== undefined && payload.max !== '' && n > Number(payload.max)) {
+      return { valid: false, reason: 'FORMAT', message: `Value must be at most ${payload.max}` };
     }
   }
 
   return { valid: true, reason: null, message: '' };
+}
+
+export function parseEmbedMedia(rawUrl, blockType = 'EMBED') {
+  const url = String(rawUrl || '').trim();
+  if (!url) return null;
+  if (blockType === 'IMAGE' && (url.startsWith('/') || /^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(url))) {
+    return { kind: 'image', src: url };
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+
+  const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+  const pathname = parsed.pathname || '';
+
+  if (blockType === 'IMAGE') {
+    return { kind: 'image', src: parsed.toString() };
+  }
+
+  if (blockType === 'EMBED_AUDIO') {
+    return { kind: 'audio', src: parsed.toString() };
+  }
+
+  if (blockType === 'EMBED_VIDEO') {
+    // Direct video file
+    if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(pathname)) {
+      return { kind: 'video', src: parsed.toString() };
+    }
+    // YouTube watch / shorts / embed / youtu.be
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (pathname === '/watch' && parsed.searchParams.get('v')) {
+        return { kind: 'iframe', src: `https://www.youtube.com/embed/${encodeURIComponent(parsed.searchParams.get('v'))}` };
+      }
+      const shortsMatch = pathname.match(/^\/shorts\/([a-zA-Z0-9_-]+)/);
+      if (shortsMatch) {
+        return { kind: 'iframe', src: `https://www.youtube.com/embed/${encodeURIComponent(shortsMatch[1])}` };
+      }
+      const embedMatch = pathname.match(/^\/embed\/([a-zA-Z0-9_-]+)/);
+      if (embedMatch) {
+        return { kind: 'iframe', src: `https://www.youtube.com/embed/${encodeURIComponent(embedMatch[1])}` };
+      }
+    }
+    if (host === 'youtu.be') {
+      const id = pathname.replace(/^\//, '').split('/')[0];
+      if (id) return { kind: 'iframe', src: `https://www.youtube.com/embed/${encodeURIComponent(id)}` };
+    }
+    // Vimeo
+    if (host === 'vimeo.com') {
+      const m = pathname.match(/^\/(\d+)/);
+      if (m) return { kind: 'iframe', src: `https://player.vimeo.com/video/${m[1]}` };
+    }
+    // Loom
+    if (host === 'loom.com') {
+      const m = pathname.match(/^\/share\/([a-zA-Z0-9]+)/);
+      if (m) return { kind: 'iframe', src: `https://www.loom.com/embed/${m[1]}` };
+    }
+    return { kind: 'iframe', src: parsed.toString() };
+  }
+
+  return { kind: 'iframe', src: parsed.toString() };
 }
 
 export function transitionFieldValidationState(currentState = 'IDLE', eventType, unit, value) {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,30 +11,177 @@ import {
   ExternalLink,
   Plus,
   Trash2,
+  Upload,
+  X,
+  PenTool,
+  Type,
+  Check,
 } from 'lucide-react';
 import {
   deriveRuntimeState,
   resolveNextPageIndex,
   transitionFieldValidationState,
   reconcileQuestions,
+  COUNTRIES,
+  parseEmbedMedia,
 } from '../../shared/engine.js';
 import { encryptSubmissionPayload } from '../utils/e2ee.js';
 
-const COUNTRIES = [
-  'Malaysia',
-  'Singapore',
-  'United States',
-  'United Kingdom',
-  'Germany',
-  'Japan',
-  'Australia',
-  'Canada',
-  'India',
-  'Indonesia',
-  'France',
-  'Netherlands',
-  'Brazil',
-];
+function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId, onChange, onBlur }) {
+  const isDrawnValue = typeof value === 'string' && value.startsWith('data:image/');
+  const [mode, setMode] = useState(isDrawnValue ? 'draw' : 'draw');
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const lastPtRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof value === 'string' && value && !value.startsWith('data:image/')) {
+      setMode('type');
+    }
+  }, []);
+
+  const getPoint = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  const handlePointerDown = (e) => {
+    if (disabled) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    drawingRef.current = true;
+    const pt = getPoint(e);
+    lastPtRef.current = pt;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#111111';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  const handlePointerMove = (e) => {
+    if (!drawingRef.current || disabled) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const pt = getPoint(e);
+    const prev = lastPtRef.current || pt;
+    if (ctx) {
+      ctx.strokeStyle = '#111111';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(prev.x, prev.y);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+    }
+    lastPtRef.current = pt;
+  };
+
+  const handlePointerUp = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    lastPtRef.current = null;
+    const canvas = canvasRef.current;
+    if (canvas) {
+      onChange(canvas.toDataURL('image/png'));
+    }
+  };
+
+  const clearCanvas = () => {
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    onChange('');
+  };
+
+  return (
+    <div className="signature-widget">
+      <div className="signature-tabs">
+        <button
+          type="button"
+          className={`signature-tab ${mode === 'draw' ? 'active' : ''}`}
+          disabled={disabled}
+          onClick={() => setMode('draw')}
+        >
+          <PenTool size={12} /> Draw
+        </button>
+        <button
+          type="button"
+          className={`signature-tab ${mode === 'type' ? 'active' : ''}`}
+          disabled={disabled}
+          onClick={() => setMode('type')}
+        >
+          <Type size={12} /> Type
+        </button>
+        {value && !disabled && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs"
+            style={{ marginLeft: 'auto' }}
+            onClick={clearCanvas}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      {mode === 'draw' ? (
+        <div className="signature-canvas-wrap">
+          {isDrawnValue && !drawingRef.current && (
+            <img
+              src={value}
+              alt="Signature preview"
+              className="signature-saved-overlay"
+              style={{ pointerEvents: 'none' }}
+            />
+          )}
+          <canvas
+            ref={canvasRef}
+            width={560}
+            height={140}
+            className="signature-canvas"
+            aria-label="Draw your signature"
+            aria-invalid={hasError ? 'true' : undefined}
+            aria-describedby={hasError ? errorId : undefined}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+          />
+          {!value && (
+            <span className="signature-canvas-hint">Sign here with mouse or finger</span>
+          )}
+        </div>
+      ) : (
+        <input
+          id={id}
+          type="text"
+          readOnly={disabled}
+          className="doc-field-box"
+          style={{ fontStyle: 'italic', fontSize: 17, fontFamily: 'Georgia, serif' }}
+          placeholder={placeholder || 'Type full name to sign'}
+          value={isDrawnValue ? '' : value ?? ''}
+          aria-invalid={hasError ? 'true' : undefined}
+          aria-describedby={hasError ? errorId : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+        />
+      )}
+    </div>
+  );
+}
 
 export default function RespondentRuntime({
   formId,
@@ -49,6 +196,8 @@ export default function RespondentRuntime({
   const [answers, setAnswers] = useState({});
   const [lockedFieldUuids, setLockedFieldUuids] = useState(() => new Set());
   const [validationMap, setValidationMap] = useState({});
+  const [fileErrorMap, setFileErrorMap] = useState({});
+  const [honeypotVal, setHoneypotVal] = useState('');
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [pageHistory, setPageHistory] = useState([]);
   const [completedState, setCompletedState] = useState(null);
@@ -186,6 +335,7 @@ export default function RespondentRuntime({
       let payloadBody = {
         answers,
         queryParams: effectiveQueryParams,
+        ...(runtime.hasCaptcha ? { _hp_website: honeypotVal } : {}),
       };
 
       // End-to-End Encrypted Storage Mode: encrypt in browser before network request!
@@ -205,7 +355,10 @@ export default function RespondentRuntime({
           hiddenFields: runtime.hiddenNameMap,
           encryptedAt: new Date().toISOString(),
         });
-        payloadBody = { encryptedEnvelope };
+        payloadBody = {
+          encryptedEnvelope,
+          ...(runtime.hasCaptcha ? { _hp_website: honeypotVal } : {}),
+        };
       }
 
       const result = await onSubmitLiveResponse(payloadBody);
@@ -238,6 +391,8 @@ export default function RespondentRuntime({
   const resetPreview = () => {
     setAnswers({});
     setValidationMap({});
+    setFileErrorMap({});
+    setHoneypotVal('');
     setCurrentPageIndex(0);
     setPageHistory([]);
     setCompletedState(null);
@@ -305,6 +460,14 @@ export default function RespondentRuntime({
           </h3>
         );
       }
+      if (b.type === 'TITLE') {
+        if (!unit.resolvedText) return null;
+        return (
+          <p key={b.uuid} style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em' }}>
+            {unit.resolvedText}
+          </p>
+        );
+      }
       if (b.type === 'TEXT') {
         if (!unit.resolvedText) return null;
         return (
@@ -324,10 +487,12 @@ export default function RespondentRuntime({
         return <hr key={b.uuid} style={{ border: 'none', borderTop: '1px solid var(--border)', width: '100%' }} />;
       }
       if (b.type === 'IMAGE' && b.payload?.url) {
+        const media = parseEmbedMedia(b.payload.url, 'IMAGE');
+        if (!media) return null;
         return (
           <figure key={b.uuid} className="embedded-figure">
             <img
-              src={b.payload.url}
+              src={media.src}
               alt={b.payload.alt || 'Embedded image'}
               referrerPolicy="no-referrer"
               className="embedded-figure-img"
@@ -338,15 +503,48 @@ export default function RespondentRuntime({
           </figure>
         );
       }
-      if ((b.type === 'EMBED' || b.type === 'EMBED_VIDEO') && b.payload?.url) {
+      if (b.type === 'EMBED_VIDEO' && b.payload?.url) {
+        const media = parseEmbedMedia(b.payload.url, 'EMBED_VIDEO');
+        if (!media) return null;
+        return (
+          <figure key={b.uuid} className="embedded-figure">
+            {media.kind === 'video' ? (
+              <video
+                controls
+                src={media.src}
+                style={{ width: '100%', maxHeight: 420, borderRadius: 'var(--radius-md)', background: '#000' }}
+              />
+            ) : (
+              <iframe
+                src={media.src}
+                title={b.payload.caption || 'Embedded video'}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                style={{
+                  width: '100%',
+                  height: 340,
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                }}
+              />
+            )}
+            {b.payload.caption && (
+              <figcaption className="embedded-figcaption">{b.payload.caption}</figcaption>
+            )}
+          </figure>
+        );
+      }
+      if (b.type === 'EMBED' && b.payload?.url) {
+        const media = parseEmbedMedia(b.payload.url, 'EMBED');
+        if (!media) return null;
         return (
           <iframe
             key={b.uuid}
-            src={b.payload.url}
-            title="Embedded media"
+            src={media.src}
+            title="Embedded content"
             style={{
               width: '100%',
-              height: b.payload.height || 300,
+              height: Number(b.payload.height) || 320,
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius-md)',
             }}
@@ -354,7 +552,16 @@ export default function RespondentRuntime({
         );
       }
       if (b.type === 'EMBED_AUDIO' && b.payload?.url) {
-        return <audio key={b.uuid} controls src={b.payload.url} style={{ width: '100%' }} />;
+        const media = parseEmbedMedia(b.payload.url, 'EMBED_AUDIO');
+        if (!media) return null;
+        return (
+          <figure key={b.uuid} className="embedded-figure">
+            <audio controls src={media.src} style={{ width: '100%' }} />
+            {b.payload.caption && (
+              <figcaption className="embedded-figcaption">{b.payload.caption}</figcaption>
+            )}
+          </figure>
+        );
       }
       return null;
     }
@@ -471,7 +678,9 @@ export default function RespondentRuntime({
         {/* Repeatable Table */}
         {wt === 'REPEATABLE_TABLE' && (() => {
           const cols = Array.isArray(firstBlock?.payload?.columns) ? firstBlock.payload.columns : [];
-          const maxRows = Number(firstBlock?.payload?.maxRows || 10);
+          const minRows = Math.max(1, Number(firstBlock?.payload?.minRows || 1));
+          const maxRows = Math.max(minRows, Number(firstBlock?.payload?.maxRows || 10));
+          const allowAddRows = firstBlock?.payload?.allowAddRows !== false;
           const makeEmptyRow = () => {
             const obj = {};
             cols.forEach((c) => {
@@ -480,9 +689,12 @@ export default function RespondentRuntime({
             return obj;
           };
           const currentRows =
-            Array.isArray(val) && val.length > 0 ? val : [makeEmptyRow()];
+            Array.isArray(val) && val.length > 0
+              ? val
+              : Array.from({ length: minRows }, () => makeEmptyRow());
 
           const updateCell = (rIdx, colKey, cellVal) => {
+            if (isLocked) return;
             const copy = currentRows.map((r, i) =>
               i === rIdx ? { ...r, [colKey]: cellVal } : r
             );
@@ -490,12 +702,12 @@ export default function RespondentRuntime({
           };
 
           const addTableRow = () => {
-            if (currentRows.length >= maxRows) return;
+            if (isLocked || !allowAddRows || currentRows.length >= maxRows) return;
             handleAnswerInput(unit, [...currentRows, makeEmptyRow()]);
           };
 
           const removeTableRow = (rIdx) => {
-            if (currentRows.length <= 1) return;
+            if (isLocked || currentRows.length <= minRows) return;
             handleAnswerInput(
               unit,
               currentRows.filter((_, i) => i !== rIdx)
@@ -522,6 +734,7 @@ export default function RespondentRuntime({
                           <td key={c.id || cIdx}>
                             <input
                               type="text"
+                              readOnly={isLocked}
                               className="table-cell-input"
                               placeholder={c.placeholder || ''}
                               value={rowObj[colKey] ?? ''}
@@ -531,7 +744,7 @@ export default function RespondentRuntime({
                         );
                       })}
                       <td style={{ textAlign: 'center' }}>
-                        {currentRows.length > 1 && (
+                        {!isLocked && currentRows.length > minRows && (
                           <button
                             type="button"
                             className="gutter-icon danger"
@@ -546,7 +759,7 @@ export default function RespondentRuntime({
                   ))}
                 </tbody>
               </table>
-              {currentRows.length < maxRows && (
+              {!isLocked && allowAddRows && currentRows.length < maxRows && (
                 <div className="repeatable-table-footer">
                   <button type="button" className="btn btn-ghost btn-xs" onClick={addTableRow}>
                     <Plus size={12} /> Add another row
@@ -588,7 +801,7 @@ export default function RespondentRuntime({
           </div>
         )}
 
-        {(wt === 'CHECKBOX' || wt === 'MULTI_SELECT_OPTION') && (
+        {wt === 'CHECKBOX' && (
           <div
             className="doc-options-list"
             role="group"
@@ -614,6 +827,39 @@ export default function RespondentRuntime({
                   }
                 >
                   <span className="choice-badge">{checked ? '✓' : oIdx + 1}</span>
+                  <span>{optText}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {wt === 'MULTI_SELECT_OPTION' && (
+          <div
+            className="multi-tag-grid"
+            role="group"
+            aria-invalid={hasError ? 'true' : undefined}
+            aria-describedby={hasError ? errorId : undefined}
+          >
+            {unit.blocks.map((opt, oIdx) => {
+              const optText = opt.payload?.text || `Option ${oIdx + 1}`;
+              const arr = Array.isArray(val) ? val : [];
+              const checked = arr.includes(optText);
+              return (
+                <button
+                  key={opt.uuid}
+                  type="button"
+                  disabled={isLocked}
+                  aria-pressed={checked}
+                  className={`multi-tag-chip ${checked ? 'selected' : ''}`}
+                  onClick={() =>
+                    handleAnswerInput(
+                      unit,
+                      checked ? arr.filter((x) => x !== optText) : [...arr, optText]
+                    )
+                  }
+                >
+                  {checked && <Check size={13} />}
                   <span>{optText}</span>
                 </button>
               );
@@ -676,6 +922,7 @@ export default function RespondentRuntime({
                   <button
                     key={n}
                     type="button"
+                    disabled={isLocked}
                     className={`scale-num-btn ${Number(val) === n && val !== undefined && val !== '' ? 'selected' : ''}`}
                     onClick={() => handleAnswerInput(unit, n)}
                   >
@@ -697,13 +944,14 @@ export default function RespondentRuntime({
           const maxStars = Number(firstBlock?.payload?.maxStars ?? 5);
           const currentStars = Number(val) || 0;
           return (
-            <div style={{ display: 'inline-flex', gap: 6 }}>
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {Array.from({ length: maxStars }).map((_, sIdx) => {
                 const sv = sIdx + 1;
                 return (
                   <button
                     key={sv}
                     type="button"
+                    disabled={isLocked}
                     aria-label={`${sv} star`}
                     className={`scale-num-btn ${currentStars >= sv ? 'selected' : ''}`}
                     onClick={() => handleAnswerInput(unit, sv)}
@@ -720,7 +968,9 @@ export default function RespondentRuntime({
           const defaultOrder = unit.blocks.map((b, i) => b.payload?.text || `Item ${i + 1}`);
           const currentOrder =
             Array.isArray(val) && val.length === defaultOrder.length ? val : defaultOrder;
+          const isConfirmed = Array.isArray(val) && val.length === defaultOrder.length;
           const moveItem = (idx, dir) => {
+            if (isLocked) return;
             const target = idx + dir;
             if (target < 0 || target >= currentOrder.length) return;
             const copy = [...currentOrder];
@@ -733,10 +983,10 @@ export default function RespondentRuntime({
               {currentOrder.map((itemText, idx) => (
                 <div
                   key={`${itemText}-${idx}`}
-                  className={`respondent-choice ${Array.isArray(val) ? 'selected' : ''}`}
-                  style={{ justifyContent: 'space-between', cursor: 'default' }}
+                  className={`respondent-choice ${isConfirmed ? 'selected' : ''}`}
+                  style={{ justifyContent: 'space-between', cursor: isLocked ? 'default' : 'pointer' }}
                   onClick={() => {
-                    if (!Array.isArray(val)) handleAnswerInput(unit, currentOrder);
+                    if (!isLocked && !isConfirmed) handleAnswerInput(unit, currentOrder);
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
@@ -747,7 +997,8 @@ export default function RespondentRuntime({
                     <button
                       type="button"
                       className="icon-btn"
-                      disabled={idx === 0}
+                      aria-label={`Move ${itemText} up`}
+                      disabled={isLocked || idx === 0}
                       onClick={(e) => {
                         e.stopPropagation();
                         moveItem(idx, -1);
@@ -758,7 +1009,8 @@ export default function RespondentRuntime({
                     <button
                       type="button"
                       className="icon-btn"
-                      disabled={idx === currentOrder.length - 1}
+                      aria-label={`Move ${itemText} down`}
+                      disabled={isLocked || idx === currentOrder.length - 1}
                       onClick={(e) => {
                         e.stopPropagation();
                         moveItem(idx, 1);
@@ -769,6 +1021,20 @@ export default function RespondentRuntime({
                   </span>
                 </div>
               ))}
+              {!isLocked && !isConfirmed && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
+                  <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                    Use arrows to reorder, or confirm the current order.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-xs"
+                    onClick={() => handleAnswerInput(unit, currentOrder)}
+                  >
+                    <Check size={12} /> Confirm order
+                  </button>
+                </div>
+              )}
             </div>
           );
         })()}
@@ -800,6 +1066,7 @@ export default function RespondentRuntime({
                           <td key={c.uuid} style={{ textAlign: 'center' }}>
                             <input
                               type="radio"
+                              disabled={isLocked}
                               name={`matrix_${fieldId}_${r.uuid}`}
                               checked={currentObj[r.uuid] === colLabel}
                               onChange={() =>
@@ -817,36 +1084,94 @@ export default function RespondentRuntime({
           );
         })()}
 
-        {wt === 'FILE_UPLOAD' && (
-          <div>
-            <input
-              id={`input_${fieldId}`}
-              type="file"
-              accept={firstBlock?.payload?.accept || '*'}
-              className="doc-field-box"
-              style={{ paddingTop: 6 }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                handleAnswerInput(
-                  unit,
-                  f ? `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)` : ''
-                );
-              }}
-            />
-          </div>
-        )}
+        {wt === 'FILE_UPLOAD' && (() => {
+          const accept = firstBlock?.payload?.accept || '*';
+          const maxSizeMb = Number(firstBlock?.payload?.maxSizeMb || 10);
+          const localFileErr = fileErrorMap[fieldId] || '';
+          const handlePickedFile = (f) => {
+            if (!f) {
+              setFileErrorMap((prev) => ({ ...prev, [fieldId]: '' }));
+              handleAnswerInput(unit, '');
+              return;
+            }
+            if (f.size > maxSizeMb * 1024 * 1024) {
+              setFileErrorMap((prev) => ({
+                ...prev,
+                [fieldId]: `File exceeds the ${maxSizeMb} MB limit (${(f.size / (1024 * 1024)).toFixed(1)} MB).`,
+              }));
+              return;
+            }
+            setFileErrorMap((prev) => ({ ...prev, [fieldId]: '' }));
+            handleAnswerInput(unit, `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`);
+          };
+          return (
+            <div>
+              {val ? (
+                <div className="uploaded-file-pill">
+                  <Upload size={14} color="var(--fg-secondary)" />
+                  <span style={{ flex: 1, fontSize: 13.5, wordBreak: 'break-word' }}>{val}</span>
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="Remove file"
+                      aria-label="Remove uploaded file"
+                      onClick={() => handlePickedFile(null)}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <label
+                  htmlFor={`input_${fieldId}`}
+                  className={`runtime-file-dropzone ${isLocked ? 'disabled' : ''}`}
+                  onDragOver={(e) => {
+                    if (!isLocked) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    if (isLocked) return;
+                    e.preventDefault();
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f) handlePickedFile(f);
+                  }}
+                >
+                  <Upload size={16} color="var(--fg-muted)" />
+                  <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--fg)' }}>
+                    Click to choose a file or drag and drop
+                  </span>
+                  <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                    {accept !== '*' ? `${accept} · ` : ''}Max {maxSizeMb} MB
+                  </span>
+                  <input
+                    id={`input_${fieldId}`}
+                    type="file"
+                    disabled={isLocked}
+                    accept={accept}
+                    style={{ display: 'none' }}
+                    onChange={(e) => handlePickedFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+              )}
+              {localFileErr && (
+                <div className="isiform-validation-error" role="alert">
+                  <AlertCircle size={13} />
+                  <span>{localFileErr}</span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {wt === 'SIGNATURE' && (
-          <input
+          <SignaturePadInput
             id={`input_${fieldId}`}
-            type="text"
-            className="doc-field-box"
-            style={{ fontStyle: 'italic', fontSize: 16 }}
-            placeholder={firstBlock?.payload?.placeholder || 'Type full name to sign'}
             value={val ?? ''}
-            aria-invalid={hasError ? 'true' : undefined}
-            aria-describedby={hasError ? errorId : undefined}
-            onChange={(e) => handleAnswerInput(unit, e.target.value)}
+            placeholder={firstBlock?.payload?.placeholder || 'Type full name to sign'}
+            disabled={isLocked}
+            hasError={hasError}
+            errorId={errorId}
+            onChange={(nextSig) => handleAnswerInput(unit, nextSig)}
             onBlur={() => handleFieldBlur(unit)}
           />
         )}
@@ -858,18 +1183,25 @@ export default function RespondentRuntime({
               ? runtime.calculatedValues[boundUuid]
               : firstBlock?.payload?.baseAmount ?? 29;
           const currency = firstBlock?.payload?.currency || 'USD';
+          const description = firstBlock?.payload?.description || '';
           const confirmed = Boolean(val);
           return (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
-              <button
-                type="button"
-                className={`btn ${confirmed ? 'btn-primary' : 'btn-outline'} btn-lg`}
-                onClick={() =>
-                  handleAnswerInput(unit, confirmed ? '' : `Authorized ${currency} ${liveAmount}`)
-                }
-              >
-                {confirmed ? `Authorized ${currency} ${liveAmount} ✓` : `Pay ${currency} ${liveAmount}`}
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {description && (
+                <span style={{ fontSize: 13.5, color: 'var(--fg-secondary)' }}>{description}</span>
+              )}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  className={`btn ${confirmed ? 'btn-primary' : 'btn-outline'} btn-lg`}
+                  onClick={() =>
+                    handleAnswerInput(unit, confirmed ? '' : `Authorized ${currency} ${liveAmount}`)
+                  }
+                >
+                  {confirmed ? `Authorized ${currency} ${liveAmount} ✓` : `Confirm ${currency} ${liveAmount}`}
+                </button>
+              </div>
             </div>
           );
         })()}
@@ -989,7 +1321,9 @@ export default function RespondentRuntime({
     );
   }
 
-  const isLastRespondentPage = safePageIdx >= pages.length - 1 && activePage?.jumpTarget === null;
+  const isLastRespondentPage =
+    activePage?.jumpTarget === 'THANK_YOU' ||
+    (safePageIdx >= pages.length - 1 && activePage?.jumpTarget === null);
   const primaryButtonLabel = isLastRespondentPage
     ? settings?.submitButtonLabel || activePage?.buttonLabel || 'Submit'
     : activePage?.buttonLabel || 'Next';
@@ -1046,6 +1380,30 @@ export default function RespondentRuntime({
               advanceOrSubmit(false);
             }}
           >
+            {runtime.hasCaptcha && (
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: '-9999px',
+                  width: 1,
+                  height: 1,
+                  overflow: 'hidden',
+                }}
+              >
+                <label>
+                  Website
+                  <input
+                    type="text"
+                    name="_hp_website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypotVal}
+                    onChange={(e) => setHoneypotVal(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
             <div className="runtime-rows">
               {activePage?.rows.map((row) => (
                 <div

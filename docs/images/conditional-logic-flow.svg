@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="920" height="380" role="img" aria-label="isiform Conditional Logic Flow">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#111111"/>
+    </marker>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="920" height="380" rx="16" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="32" y="40" class="font" font-size="16" font-weight="700" fill="#111111">How Conditional Logic Works in isiform</text>
+  <text x="32" y="60" class="font" font-size="12" fill="#71717a">Rules evaluate top-to-bottom on every keystroke. Blocks targeted by “Show blocks” stay hidden automatically until matched.</text>
+
+  <!-- Step 1: Respondent Answer -->
+  <g filter="url(#soft)">
+    <rect x="32" y="92" width="230" height="236" rx="12" fill="#ffffff" stroke="#e4e4e7"/>
+  </g>
+  <rect x="48" y="108" width="70" height="22" rx="11" fill="#111111"/>
+  <text x="83" y="123" class="font" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">1 · INPUT</text>
+  <text x="48" y="152" class="font" font-size="13.5" font-weight="700" fill="#111111">Respondent answers</text>
+  <text x="48" y="172" class="font" font-size="11.5" fill="#52525b">Question values, URL hidden</text>
+  <text x="48" y="187" class="font" font-size="11.5" fill="#52525b">params, or calculated vars.</text>
+
+  <rect x="48" y="206" width="198" height="44" rx="8" fill="#f4f4f5" stroke="#e4e4e7"/>
+  <text x="58" y="224" class="font" font-size="11" font-weight="600" fill="#111111">Will you be attending?</text>
+  <text x="58" y="241" class="font" font-size="11.5" font-weight="600" fill="#16a34a">● Yes, I will be there</text>
+
+  <rect x="48" y="260" width="198" height="44" rx="8" fill="#f4f4f5" stroke="#e4e4e7"/>
+  <text x="58" y="278" class="font" font-size="11" font-weight="600" fill="#111111">Workspace plan</text>
+  <text x="58" y="295" class="font" font-size="11.5" font-weight="600" fill="#2563eb">● Team ($99/mo)</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="266" y1="210" x2="314" y2="210" stroke="#111111" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Step 2: WHEN Condition AST -->
+  <g filter="url(#soft)">
+    <rect x="320" y="92" width="268" height="236" rx="12" fill="#ffffff" stroke="#111111" stroke-width="1.4"/>
+  </g>
+  <rect x="336" y="108" width="76" height="22" rx="11" fill="#111111"/>
+  <text x="374" y="123" class="font" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">2 · WHEN</text>
+  <text x="336" y="152" class="font" font-size="13.5" font-weight="700" fill="#111111">Condition rule matches</text>
+  <text x="336" y="172" class="font" font-size="11.5" fill="#52525b">21 operators · Nested AND / OR groups</text>
+
+  <rect x="336" y="190" width="236" height="54" rx="8" fill="#fafafa" stroke="#d4d4d8"/>
+  <text x="348" y="211" class="font" font-size="11.5" font-weight="600" fill="#111111">Attending  <tspan fill="#71717a">is</tspan>  "Yes, I will be there"</text>
+  <rect x="348" y="220" width="46" height="17" rx="4" fill="#111111"/>
+  <text x="371" y="232" class="font" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">AND</text>
+  <text x="402" y="232" class="font" font-size="11" fill="#52525b">Compare literal or @Field</text>
+
+  <rect x="336" y="254" width="236" height="54" rx="8" fill="#fafafa" stroke="#d4d4d8"/>
+  <text x="348" y="275" class="font" font-size="11.5" font-weight="600" fill="#111111">Plan  <tspan fill="#71717a">contains</tspan>  "Team"</text>
+  <text x="348" y="294" class="font" font-size="11" fill="#16a34a" font-weight="600">✓ Matched → execute Then actions</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="592" y1="210" x2="640" y2="210" stroke="#111111" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Step 3: THEN Actions -->
+  <g filter="url(#soft)">
+    <rect x="646" y="92" width="242" height="236" rx="12" fill="#ffffff" stroke="#e4e4e7"/>
+  </g>
+  <rect x="662" y="108" width="76" height="22" rx="11" fill="#111111"/>
+  <text x="700" y="123" class="font" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">3 · THEN</text>
+  <text x="662" y="152" class="font" font-size="13.5" font-weight="700" fill="#111111">6 Dynamic Actions</text>
+
+  <g class="font" font-size="11.5">
+    <rect x="662" y="166" width="210" height="24" rx="6" fill="#ecfdf5" stroke="#bbf7d0"/>
+    <text x="672" y="182" fill="#166534" font-weight="600">Show blocks (multi-target, auto-hide)</text>
+
+    <rect x="662" y="195" width="210" height="24" rx="6" fill="#f4f4f5" stroke="#e4e4e7"/>
+    <text x="672" y="211" fill="#27272a" font-weight="500">Hide blocks</text>
+
+    <rect x="662" y="224" width="210" height="24" rx="6" fill="#f4f4f5" stroke="#e4e4e7"/>
+    <text x="672" y="240" fill="#27272a" font-weight="500">Require answer</text>
+
+    <rect x="662" y="253" width="210" height="24" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="672" y="269" fill="#1e40af" font-weight="600">Calculate variable (+, −, ×, ÷, =)</text>
+
+    <rect x="662" y="282" width="210" height="24" rx="6" fill="#f4f4f5" stroke="#e4e4e7"/>
+    <text x="672" y="298" fill="#27272a" font-weight="500">Jump to page · Disable submit</text>
+  </g>
+
+  <text x="32" y="358" class="font" font-size="11.5" fill="#71717a">Tip: Pipe any calculated variable or previous answer into headings/text using <tspan class="mono" fill="#111111">{{@Field label|fallback}}</tspan>.</text>
+</svg>

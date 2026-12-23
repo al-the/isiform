@@ -273,6 +273,26 @@ export function SubmissionsPanel({
                           );
                         }
                         const ans = byQid.get(q.id);
+                        if (typeof ans === 'string' && ans.startsWith('data:image/')) {
+                          return (
+                            <td key={q.id}>
+                              <img
+                                src={ans}
+                                alt="Drawn signature"
+                                style={{
+                                  maxHeight: 32,
+                                  maxWidth: 120,
+                                  objectFit: 'contain',
+                                  display: 'block',
+                                  background: '#fff',
+                                  border: '1px solid var(--border-subtle)',
+                                  borderRadius: 4,
+                                  padding: 2,
+                                }}
+                              />
+                            </td>
+                          );
+                        }
                         const rendered =
                           ans === undefined || ans === null
                             ? '—'

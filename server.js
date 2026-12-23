@@ -119,8 +119,41 @@ async function dispatchFormWebhooks(formId, ownerId, eventPayload) {
   }
 }
 
+let publicStatsCache = { publishedFormsCount: null, expiresAt: 0 };
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'isiform' });
+});
+
+// Public route: live count of published forms for landing page counter
+app.get('/api/public/stats', async (_req, res) => {
+  try {
+    const now = Date.now();
+    if (publicStatsCache.publishedFormsCount !== null && now < publicStatsCache.expiresAt) {
+      return res.json({ publishedFormsCount: publicStatsCache.publishedFormsCount });
+    }
+    let count = 0;
+    try {
+      const agg = await adminDb
+        .collection('forms')
+        .where('status', '==', 'PUBLISHED')
+        .count()
+        .get();
+      count = Number(agg.data()?.count || 0);
+    } catch {
+      const snap = await adminDb
+        .collection('forms')
+        .where('status', '==', 'PUBLISHED')
+        .select('status')
+        .get();
+      count = snap.size;
+    }
+    publicStatsCache = { publishedFormsCount: count, expiresAt: now + 30_000 };
+    return res.json({ publishedFormsCount: count });
+  } catch (err) {
+    console.error('Public stats error:', err);
+    return res.json({ publishedFormsCount: 0 });
+  }
 });
 
 // Author route: promote draft blocks to published blocks
@@ -163,6 +196,7 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
       publishedAt: now,
       updatedAt: now,
     });
+    publicStatsCache.expiresAt = 0;
 
     return res.json({
       id: formId,

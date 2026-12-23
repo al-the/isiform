@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-label="isiform Editor Anatomy">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .callout-title { font-size: 12.5px; font-weight: 700; fill: #111111; }
+      .callout-sub { font-size: 11px; fill: #52525b; }
+      .badge-num { font-size: 11.5px; font-weight: 700; fill: #ffffff; text-anchor: middle; dominant-baseline: central; }
+    </style>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <linearGradient id="prismBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ff6b9d"/>
+      <stop offset="30%" stop-color="#fbbf24"/>
+      <stop offset="60%" stop-color="#34d399"/>
+      <stop offset="85%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas Backdrop -->
+  <rect width="960" height="560" rx="18" fill="#fafafa" stroke="#e4e4e7"/>
+
+  <!-- Mock Browser / Studio Frame -->
+  <g filter="url(#cardShadow)">
+    <rect x="210" y="34" width="540" height="492" rx="14" fill="#ffffff" stroke="#e4e4e7"/>
+  </g>
+  <rect x="210" y="34" width="540" height="3" rx="1.5" fill="url(#prismBar)"/>
+
+  <!-- Topbar -->
+  <rect x="210" y="37" width="540" height="44" fill="#ffffff"/>
+  <line x1="210" y1="81" x2="750" y2="81" stroke="#ececee"/>
+  <rect x="224" y="49" width="20" height="20" rx="5" fill="#f4f4f5" stroke="#e4e4e7"/>
+  <line x1="229" y1="55" x2="239" y2="55" stroke="#52525b" stroke-width="1.5"/>
+  <line x1="229" y1="59" x2="239" y2="59" stroke="#52525b" stroke-width="1.5"/>
+  <line x1="229" y1="63" x2="239" y2="63" stroke="#52525b" stroke-width="1.5"/>
+  <text x="252" y="63" class="font" font-size="14" font-weight="700" fill="#111111">isiform</text>
+
+  <!-- Topbar Tabs -->
+  <rect x="336" y="48" width="48" height="22" rx="6" fill="#111111"/>
+  <text x="360" y="63" class="font" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Build</text>
+  <text x="412" y="63" class="font" font-size="11" fill="#71717a" text-anchor="middle">Preview</text>
+  <text x="468" y="63" class="font" font-size="11" fill="#71717a" text-anchor="middle">Responses</text>
+  <text x="520" y="63" class="font" font-size="11" fill="#71717a" text-anchor="middle">Share</text>
+  <text x="566" y="63" class="font" font-size="11" fill="#71717a" text-anchor="middle">Settings</text>
+
+  <!-- Publish Button -->
+  <rect x="668" y="47" width="68" height="24" rx="6" fill="#111111"/>
+  <text x="702" y="63" class="font" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Publish</text>
+
+  <!-- Meta Strip & Quick Actions -->
+  <text x="272" y="106" class="font" font-size="11" font-weight="600" fill="#71717a">Draft  ·  6 blocks</text>
+  <text x="506" y="106" class="font" font-size="11" font-weight="600" fill="#3f3f46">+ Insert block</text>
+  <text x="598" y="106" class="font" font-size="11" font-weight="600" fill="#111111">⑂ Add logic</text>
+  <text x="676" y="106" class="font" font-size="11" font-weight="600" fill="#3f3f46">🔒 E2EE</text>
+  <line x1="272" y1="116" x2="720" y2="116" stroke="#f1f1f3"/>
+
+  <!-- Form Title -->
+  <text x="272" y="152" class="font" font-size="24" font-weight="700" fill="#111111">Event RSVP</text>
+  <text x="272" y="172" class="font" font-size="12" fill="#71717a">Write questions directly like a document. Click any text to edit.</text>
+
+  <!-- Left Hover Gutter on Active Row -->
+  <g transform="translate(222, 198)">
+    <rect x="0" y="0" width="44" height="22" rx="6" fill="#f4f4f5" stroke="#d4d4d8"/>
+    <text x="9" y="15" class="font" font-size="13" font-weight="700" fill="#52525b">+</text>
+    <text x="22" y="14" class="font" font-size="10.5" fill="#dc2626">✕</text>
+    <text x="34" y="15" class="font" font-size="12" font-weight="700" fill="#111111">⋮⋮</text>
+  </g>
+
+  <!-- Two-Column Row -->
+  <rect x="270" y="192" width="218" height="62" rx="8" fill="#ffffff" stroke="#e4e4e7" stroke-dasharray="4 3"/>
+  <text x="280" y="210" class="font" font-size="12" font-weight="600" fill="#111111">Full name <tspan fill="#dc2626">*</tspan></text>
+  <rect x="280" y="218" width="198" height="28" rx="6" fill="#ffffff" stroke="#d4d4d8"/>
+  <text x="290" y="236" class="font" font-size="11.5" fill="#a1a1aa">Alex Rivera</text>
+
+  <rect x="502" y="192" width="218" height="62" rx="8" fill="#ffffff" stroke="#e4e4e7" stroke-dasharray="4 3"/>
+  <text x="512" y="210" class="font" font-size="12" font-weight="600" fill="#111111">Email address <tspan fill="#dc2626">*</tspan></text>
+  <rect x="512" y="218" width="198" height="28" rx="6" fill="#ffffff" stroke="#d4d4d8"/>
+  <text x="522" y="236" class="font" font-size="11.5" fill="#a1a1aa">alex@studio.co</text>
+
+  <!-- Yes / No Block -->
+  <text x="272" y="280" class="font" font-size="12.5" font-weight="600" fill="#111111">Will you be attending? <tspan fill="#dc2626">*</tspan></text>
+  <rect x="272" y="290" width="132" height="30" rx="7" fill="#ffffff" stroke="#111111" stroke-width="1.3"/>
+  <text x="286" y="309" class="font" font-size="11.5" font-weight="500" fill="#111111">Yes, I will be there</text>
+  <rect x="414" y="290" width="136" height="30" rx="7" fill="#ffffff" stroke="#d4d4d8"/>
+  <text x="428" y="309" class="font" font-size="11.5" fill="#52525b">Sorry, cannot make it</text>
+
+  <!-- Logic Chip + Expanded Mini Drawer -->
+  <rect x="272" y="336" width="448" height="30" rx="7" fill="#f4f4f5" stroke="#d4d4d8"/>
+  <text x="286" y="355" class="font" font-size="11.5" font-weight="600" fill="#27272a">⑂  When Will you be attending? is "Yes, I will be there" → Show 2 blocks</text>
+
+  <!-- Slash Composer + Mini Palette -->
+  <line x1="272" y1="386" x2="720" y2="386" stroke="#f1f1f3"/>
+  <text x="272" y="408" class="font" font-size="12.5" fill="#a1a1aa">Type <tspan class="mono" fill="#111111" font-weight="700">/</tspan> to insert blocks, or <tspan class="mono" fill="#111111" font-weight="700">@</tspan> to pipe answers...</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="272" y="418" width="234" height="92" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+  </g>
+  <rect x="280" y="426" width="218" height="24" rx="6" fill="#f4f4f5"/>
+  <text x="290" y="442" class="font" font-size="11" font-weight="600" fill="#111111">Repeatable table  ·  Dynamic rows</text>
+  <text x="290" y="466" class="font" font-size="11" fill="#52525b">Signature  ·  Draw or type pad</text>
+  <text x="290" y="486" class="font" font-size="11" fill="#52525b">Conditional logic  ·  When / Then</text>
+  <text x="290" y="502" class="font" font-size="10.5" fill="#a1a1aa">41 block types available</text>
+
+  <!-- Callouts Left Side -->
+  <!-- 1: Topbar -->
+  <circle cx="42" cy="60" r="12" fill="#111111"/>
+  <text x="42" y="60" class="font badge-num">1</text>
+  <text x="62" y="57" class="font callout-title">Workspace &amp; Mode Tabs</text>
+  <text x="62" y="72" class="font callout-sub">Switch Build, Preview, Responses,</text>
+  <text x="62" y="85" class="font callout-sub">Share, Settings &amp; Templates.</text>
+  <line x1="196" y1="60" x2="218" y2="60" stroke="#111111" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+  <!-- 2: Left Hover Gutter -->
+  <circle cx="42" cy="208" r="12" fill="#111111"/>
+  <text x="42" y="208" class="font badge-num">2</text>
+  <text x="62" y="205" class="font callout-title">Whisper Block Gutter</text>
+  <text x="62" y="220" class="font callout-sub">+ Insert below · ✕ Delete group</text>
+  <text x="62" y="233" class="font callout-sub">⋮⋮ Drag to reorder or open Options</text>
+  <text x="62" y="246" class="font callout-sub">(Required, Hide, 2 Columns, Logic).</text>
+  <line x1="196" y1="208" x2="218" y2="208" stroke="#111111" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+  <!-- 3: Slash & @ Palette -->
+  <circle cx="42" cy="444" r="12" fill="#111111"/>
+  <text x="42" y="444" class="font badge-num">3</text>
+  <text x="62" y="441" class="font callout-title">/ Slash &amp; @ Mention</text>
+  <text x="62" y="456" class="font callout-sub">Type / anywhere to add questions,</text>
+  <text x="62" y="469" class="font callout-sub">tables, media, or page breaks.</text>
+  <text x="62" y="482" class="font callout-sub">Type @ to pipe earlier answers.</text>
+  <line x1="196" y1="444" x2="266" y2="444" stroke="#111111" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+  <!-- Callouts Right Side -->
+  <!-- 4: Quick Actions Strip -->
+  <circle cx="782" cy="102" r="12" fill="#111111"/>
+  <text x="782" y="102" class="font badge-num">4</text>
+  <text x="802" y="99" class="font callout-title">Quick Actions Strip</text>
+  <text x="802" y="114" class="font callout-sub">One-click Insert block,</text>
+  <text x="802" y="127" class="font callout-sub">Add logic, or Enable E2EE.</text>
+  <line x1="726" y1="102" x2="766" y2="102" stroke="#111111" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+  <!-- 5: Multi-column layout -->
+  <circle cx="782" cy="222" r="12" fill="#111111"/>
+  <text x="782" y="222" class="font badge-num">5</text>
+  <text x="802" y="219" class="font callout-title">Side-by-Side Columns</text>
+  <text x="802" y="234" class="font callout-sub">Pair adjacent blocks via ⋮⋮</text>
+  <text x="802" y="247" class="font callout-sub">menu → Side-by-side (2 cols).</text>
+  <line x1="724" y1="222" x2="766" y2="222" stroke="#111111" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+  <!-- 6: Collapsible Logic -->
+  <circle cx="782" cy="350" r="12" fill="#111111"/>
+  <text x="782" y="350" class="font badge-num">6</text>
+  <text x="802" y="347" class="font callout-title">Inline Logic Chips</text>
+  <text x="802" y="362" class="font callout-sub">Click any chip to expand the</text>
+  <text x="802" y="375" class="font callout-sub">When / Then rule builder.</text>
+  <text x="802" y="388" class="font callout-sub">Hidden from respondents.</text>
+  <line x1="724" y1="350" x2="766" y2="350" stroke="#111111" stroke-width="1.3" stroke-dasharray="3 2"/>
+</svg>
