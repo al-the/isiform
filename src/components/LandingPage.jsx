@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { PenLine, Lock, GitBranch, Plus } from 'lucide-react';
 
+const SHOW_PUBLISHED_COUNTER = false;
+
 export default function LandingPage({ onStartDraft }) {
   const [publishedCount, setPublishedCount] = useState(null);
 
   useEffect(() => {
+    if (!SHOW_PUBLISHED_COUNTER) return undefined;
     let active = true;
     async function loadStats() {
       try {
@@ -96,7 +99,7 @@ export default function LandingPage({ onStartDraft }) {
               <span>Draft now</span>
               <PenLine size={16} />
             </button>
-            {publishedCount !== null && (
+            {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
               <p className="landing-published-counter" aria-live="polite">
                 <span className="tabular-nums">{publishedCount.toLocaleString()}</span>{' '}
                 {publishedCount === 1 ? 'form published so far' : 'forms published so far'}
