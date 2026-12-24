@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./public/isiform-logo.png" alt="isiform logo" width="200">
+  <img src="./public/isiformdev.png" alt="isiform logo" width="200">
 </p>
 
 # isiform is easy
