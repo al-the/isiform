@@ -5,7 +5,7 @@ This setup hosts the **isiform** frontend and `/api/*` proxy on **Cloudflare Pag
 ## Architecture
 
 - **Frontend (`dist/`)**: Built by Vite and served globally from Cloudflare Pages with SPA fallback (`public/_redirects`) and security headers/CSP (`public/_headers`).
-- **API Proxy (`functions/api/[[path]].js`)**: Proxies `/api/*` requests from `isiform.dev` to the Cloud Run backend (`https://isiform-808798380461.asia-south1.run.app`), forwarding `Authorization`, method, body, and `CF-Connecting-IP`.
+- **API Proxy (`functions/api/[[path]].js`)**: Proxies `/api/*` requests from `isiform.dev` to your backend origin (`API_ORIGIN` secret), forwarding `Authorization`, method, body, and `CF-Connecting-IP`.
 - **Backend**: Firebase Authentication (Google Sign-In), Cloud Firestore (`isiform-db`), and Express API (`server.js` on Cloud Run).
 
 > `isiform.dev` and `www.isiform.dev` are already added to **Firebase Auth → Authorized domains**, so Google Sign-In popups work out of the box.
@@ -14,7 +14,7 @@ This setup hosts the **isiform** frontend and `/api/*` proxy on **Cloudflare Pag
 
 ## Option 1: Deploy via Cloudflare Workers Builds (Recommended)
 
-`wrangler.jsonc` and `worker/index.js` are preconfigured for **Workers with Static Assets** (`dist/` + SPA fallback + `/api/*` proxy to Cloud Run):
+`wrangler.jsonc` and `worker/index.js` are preconfigured for **Workers with Static Assets** (`dist/` + SPA fallback + `/api/*` proxy to your backend):
 
 1. Go to **Cloudflare Dashboard → Workers & Pages → Create → Connect to Git**.
 2. Select **`al-the/isiform`**.
@@ -23,11 +23,12 @@ This setup hosts the **isiform** frontend and `/api/*` proxy on **Cloudflare Pag
    - **Build command:** `npm run build`
    - **Deploy command:** `npx wrangler deploy`
    - **Preview command:** `npx wrangler preview`
-4. Click **Deploy**.
-5. Once deployed, go to your Worker's **Settings → Domains & Routes → Add → Custom Domain**:
+4. Under **Settings → Variables & Secrets**, add **`API_ORIGIN`** as a **Secret** set to your backend URL (e.g. `https://<your-backend-service>.run.app`).
+5. Click **Deploy**.
+6. Once deployed, go to your Worker's **Settings → Domains & Routes → Add → Custom Domain**:
    - Add **`isiform.dev`**
    - Add **`www.isiform.dev`**
-6. Under **SSL/TLS → Overview** for the `isiform.dev` zone, set mode to **Full (strict)**.
+7. Under **SSL/TLS → Overview** for the `isiform.dev` zone, set mode to **Full (strict)**.
 
 ---
 
@@ -40,8 +41,8 @@ This setup hosts the **isiform** frontend and `/api/*` proxy on **Cloudflare Pag
    - **Framework preset:** `Vite` (or `None`)
    - **Build command:** `npm run build`
    - **Build output directory:** `dist`
-4. *(Optional)* Under **Settings → Environment variables**, add:
-   - `API_ORIGIN` = `https://isiform-808798380461.asia-south1.run.app` (already used as the default in `functions/api/[[path]].js`).
+4. Under **Settings → Environment variables**, add:
+   - `API_ORIGIN` = `https://<your-backend-service>.run.app` (as an encrypted secret).
 5. Click **Save and Deploy**.
 6. Once deployed, go to your Pages project → **Custom domains → Set up a custom domain**:
    - Add **`isiform.dev`**

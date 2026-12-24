@@ -1,5 +1,3 @@
-const DEFAULT_API_ORIGIN = 'https://isiform-808798380461.asia-south1.run.app';
-
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
   'connection',
@@ -26,9 +24,16 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   'content-length',
 ]);
 
+function getApiOrigin(env) {
+  return String(env?.API_ORIGIN || '').trim().replace(/\/+$/, '');
+}
+
 async function proxyApiRequest(request, env) {
   const incomingUrl = new URL(request.url);
-  const apiOrigin = (env?.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  const apiOrigin = getApiOrigin(env);
+  if (!apiOrigin) {
+    return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
+  }
   const targetUrl = `${apiOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
 
   const headers = new Headers();
@@ -121,7 +126,10 @@ async function handleFileUpload(request, env, formId) {
   }
 
   // Verify the form exists and is accepting public submissions before storing bytes
-  const apiOrigin = (env?.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  const apiOrigin = getApiOrigin(env);
+  if (!apiOrigin) {
+    return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
+  }
   let formCheck;
   try {
     formCheck = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
@@ -209,7 +217,10 @@ async function handleFileDownload(request, env) {
   }
 
   const formId = match[1];
-  const apiOrigin = (env?.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  const apiOrigin = getApiOrigin(env);
+  if (!apiOrigin) {
+    return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
+  }
   let verifyResp;
   try {
     verifyResp = await fetch(`${apiOrigin}/api/forms/${encodeURIComponent(formId)}/verify-owner`, {
@@ -471,7 +482,10 @@ async function handleReceiptEmail(request, env) {
   }
 
   // Verify the form exists and is published (prevents open spam relay abuse)
-  const apiOrigin = (env?.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  const apiOrigin = getApiOrigin(env);
+  if (!apiOrigin) {
+    return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
+  }
   let formCheck;
   try {
     formCheck = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {

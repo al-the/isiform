@@ -1,5 +1,3 @@
-const DEFAULT_API_ORIGIN = 'https://isiform-808798380461.asia-south1.run.app';
-
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
   'connection',
@@ -29,7 +27,13 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
 export async function onRequest(context) {
   const { request, env } = context;
   const incomingUrl = new URL(request.url);
-  const apiOrigin = (env?.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  const apiOrigin = String(env?.API_ORIGIN || '').trim().replace(/\/+$/, '');
+  if (!apiOrigin) {
+    return new Response(JSON.stringify({ error: 'Backend API_ORIGIN secret is not configured.' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
   const targetUrl = `${apiOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
 
   const headers = new Headers();
