@@ -2214,6 +2214,18 @@ body.isiform-reordering * {
   background: rgba(15, 23, 42, 0.045);
 }
 
+.landing-brand-tm {
+  font-family: var(--font-sans, 'Plus Jakarta Sans', sans-serif);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--fg-muted);
+  margin-left: 2px;
+  align-self: flex-start;
+  transform: translateY(-1px);
+  user-select: none;
+}
+
 .landing-viewport {
   position: relative;
   width: 100%;

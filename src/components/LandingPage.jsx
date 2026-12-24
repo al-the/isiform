@@ -122,6 +122,9 @@ export default function LandingPage({ onStartDraft, onSelectTemplate, onOpenRoad
           }}
         >
           <span className="brand-schoolbell">isiform</span>
+          <sup className="landing-brand-tm" aria-label="trademark">
+            ™
+          </sup>
         </a>
       </header>
 
