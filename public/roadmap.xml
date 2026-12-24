@@ -6,7 +6,7 @@
     <source>https://github.com/al-the/isiform/blob/main/ROADMAP.md</source>
     <contributing>https://github.com/al-the/isiform/blob/main/CONTRIBUTING.md</contributing>
   </governance>
-  <summary totalUpdates="20" features="7" fixesAndSecurity="3" uiAndDocs="10" plannedMilestones="5" contributors="2" />
+  <summary totalUpdates="20" features="7" fixesAndSecurity="3" uiAndDocs="10" plannedMilestones="4" contributors="2" />
   <contributors>
     <contributor handle="al-the" url="https://github.com/al-the" contributions="18" latestDate="2026-12-24" />
     <contributor handle="antigravity" url="https://github.com/al-the/isiform/commits/main" contributions="8" latestDate="2026-12-24" role="ai-pair-programmer" />
@@ -23,17 +23,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </milestone>
-    <milestone id="plan-2" status="Planned" area="Languages">
-      <title>Forms in Your Respondent&apos;s Language</title>
-      <details>Automatic translations for form buttons and validation hints, including right-to-left languages.</details>
-      <champions>
-        <champion display="Community Wanted" url="https://github.com/al-the/isiform/issues" />
-      </champions>
-      <references>
-        <ref kind="tag" label="#roadmap-languages" url="https://isiform.dev/roadmap" />
-      </references>
-    </milestone>
-    <milestone id="plan-3" status="Planned" area="Templates">
+    <milestone id="plan-2" status="Planned" area="Templates">
       <title>Community Form Templates</title>
       <details>A shared gallery of ready-to-use templates contributed by teachers, event hosts, and teams.</details>
       <champions>
@@ -44,7 +34,7 @@
         <ref kind="tag" label="#roadmap-templates" url="https://isiform.dev/roadmap" />
       </references>
     </milestone>
-    <milestone id="plan-4" status="Planned" area="Insights">
+    <milestone id="plan-3" status="Planned" area="Insights">
       <title>Simple Visual Response Summaries</title>
       <details>Easy-to-read charts so you can spot trends in survey and quiz responses at a glance.</details>
       <champions>
@@ -54,7 +44,7 @@
         <ref kind="tag" label="#roadmap-charts" url="https://isiform.dev/roadmap" />
       </references>
     </milestone>
-    <milestone id="plan-5" status="Exploring" area="Offline">
+    <milestone id="plan-4" status="Exploring" area="Offline">
       <title>Fill Out Forms Offline</title>
       <details>Let respondents complete forms even with spotty internet and automatically send answers once reconnected.</details>
       <champions>
@@ -68,7 +58,7 @@
   <timeline>
     <entry id="entry-1" date="2026-12-24" type="UI">
       <title>Fanned Sample Form Cards on the Home Page</title>
-      <summary>Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click.</summary>
+      <summary>Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click and added TM on logo.</summary>
       <contributors>
         <contributor handle="al-the" display="@al-the" url="https://github.com/al-the" />
       </contributors>
