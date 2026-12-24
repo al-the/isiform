@@ -1,4 +1,6 @@
-![isiform logo](./public/isiform-logo.png)
+<p align="center">
+  <img src="./public/isiform-logo.png" alt="isiform logo" width="200">
+</p>
 
 # isiform is easy
 
