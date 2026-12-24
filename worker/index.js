@@ -254,6 +254,305 @@ async function handleFileDownload(request, env) {
   });
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const emailRateBuckets = new Map();
+
+function checkEmailRateLimit(ip) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxPerWindow = 10;
+  const cutoff = now - windowMs;
+  const key = ip || 'unknown';
+  const recent = (emailRateBuckets.get(key) || []).filter((t) => t > cutoff);
+  if (recent.length >= maxPerWindow) return false;
+  recent.push(now);
+  emailRateBuckets.set(key, recent);
+  // Light cleanup to prevent unbounded growth
+  if (emailRateBuckets.size > 500) {
+    for (const [k, list] of emailRateBuckets.entries()) {
+      const fresh = list.filter((t) => t > cutoff);
+      if (fresh.length === 0) emailRateBuckets.delete(k);
+      else emailRateBuckets.set(k, fresh);
+    }
+  }
+  return true;
+}
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeHttpUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function formatEmailAnswerValueHtml(val) {
+  if (val === undefined || val === null || val === '') {
+    return '<span style="color:#94a3b8;font-style:italic;">No answer</span>';
+  }
+  if (typeof val === 'string' && val.startsWith('data:image/')) {
+    return '<span style="display:inline-block;padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#ffffff;color:#334155;font-size:13px;font-style:italic;">Signed (image captured)</span>';
+  }
+  if (typeof val === 'object' && !Array.isArray(val) && val.__isiformFile) {
+    const name = escapeHtml(val.name || 'attachment');
+    const kb = typeof val.size === 'number' && val.size > 0 ? ` (${Math.max(1, Math.round(val.size / 1024))} KB)` : '';
+    return `<span style="color:#0f172a;font-weight:500;">&#128206; ${name}${escapeHtml(kb)}</span>`;
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 0) {
+      return '<span style="color:#94a3b8;font-style:italic;">No answer</span>';
+    }
+    if (typeof val[0] === 'object' && val[0] !== null) {
+      const cols = Array.from(new Set(val.flatMap((row) => Object.keys(row || {}))));
+      if (cols.length === 0) return escapeHtml(JSON.stringify(val));
+      const head = cols
+        .map(
+          (c) =>
+            `<th style="text-align:left;padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#64748b;font-weight:600;background:#f1f5f9;">${escapeHtml(c)}</th>`
+        )
+        .join('');
+      const rows = val
+        .map((row) => {
+          const cells = cols
+            .map(
+              (c) =>
+                `<td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${escapeHtml(
+                  row?.[c] ?? ''
+                )}</td>`
+            )
+            .join('');
+          return `<tr>${cells}</tr>`;
+        })
+        .join('');
+      return `<table role="presentation" style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;background:#ffffff;"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    return val
+      .map(
+        (item) =>
+          `<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border-radius:999px;background:#ffffff;border:1px solid #e2e8f0;color:#0f172a;font-size:13px;">${escapeHtml(
+            item
+          )}</span>`
+      )
+      .join('');
+  }
+  if (typeof val === 'object') {
+    const entries = Object.entries(val);
+    if (entries.length === 0) return '<span style="color:#94a3b8;font-style:italic;">No answer</span>';
+    return entries
+      .map(
+        ([k, v]) =>
+          `<div style="margin-bottom:4px;font-size:13px;"><strong style="color:#475569;">${escapeHtml(
+            k
+          )}:</strong> <span style="color:#0f172a;">${escapeHtml(v)}</span></div>`
+      )
+      .join('');
+  }
+  return escapeHtml(val).replace(/\r?\n/g, '<br />');
+}
+
+function formatPlainAnswerValue(val) {
+  if (val === undefined || val === null || val === '') return '—';
+  if (typeof val === 'string' && val.startsWith('data:image/')) return '[Signed — image captured]';
+  if (typeof val === 'object' && !Array.isArray(val) && val.__isiformFile) {
+    const kb = typeof val.size === 'number' && val.size > 0 ? ` (${Math.max(1, Math.round(val.size / 1024))} KB)` : '';
+    return `${val.name || 'attachment'}${kb}`;
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ');
+  }
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
+function buildReceiptEmailHtml({ formTitle, submissionId, submittedAtLabel, isEncrypted, items, trackUrl }) {
+  const safeTitle = escapeHtml(formTitle || 'Form Response');
+  const safeSubId = escapeHtml(submissionId || 'recorded');
+  const safeDate = escapeHtml(submittedAtLabel || '');
+  const safeTrackUrl = sanitizeHttpUrl(trackUrl);
+
+  const itemsHtml = items
+    .map(
+      (item) => `
+      <div style="margin-bottom:18px;">
+        <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-bottom:6px;line-height:1.4;">
+          ${escapeHtml(item.label || 'Question')}
+        </div>
+        <div style="padding:11px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;color:#1e293b;line-height:1.5;word-break:break-word;">
+          ${formatEmailAnswerValueHtml(item.value)}
+        </div>
+      </div>`
+    )
+    .join('');
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${safeTitle}</title>
+  </head>
+  <body style="margin:0;padding:28px 14px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+    <table role="presentation" style="width:100%;max-width:600px;margin:0 auto;border-collapse:collapse;">
+      <tr>
+        <td style="padding:0 4px 16px 4px;">
+          <span style="font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#0f172a;">isiform</span>
+          <span style="display:inline-block;margin-left:10px;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#475569;font-size:11px;font-weight:500;vertical-align:middle;">Copy of your response</span>
+        </td>
+      </tr>
+      <tr>
+        <td style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:28px 26px;box-shadow:0 1px 3px rgba(15,23,42,0.04);">
+          <h1 style="margin:0 0 8px 0;font-size:22px;font-weight:700;letter-spacing:-0.02em;color:#0f172a;line-height:1.25;">
+            ${safeTitle}
+          </h1>
+          <div style="font-size:12.5px;color:#64748b;margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid #f1f5f9;">
+            <span>Reference ID: <strong style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#0f172a;">${safeSubId}</strong></span>
+            ${safeDate ? `<span style="margin:0 6px;color:#cbd5e1;">&middot;</span><span>${safeDate}</span>` : ''}
+            ${isEncrypted ? `<span style="margin:0 6px;color:#cbd5e1;">&middot;</span><span style="color:#15803d;font-weight:500;">End-to-end encrypted</span>` : ''}
+          </div>
+          ${itemsHtml || '<p style="font-size:14px;color:#64748b;margin:0;">Your submission has been recorded.</p>'}
+          ${
+            safeTrackUrl
+              ? `<div style="margin-top:24px;padding-top:18px;border-top:1px solid #f1f5f9;">
+                   <a href="${escapeHtml(safeTrackUrl)}" style="display:inline-block;padding:9px 16px;border-radius:8px;background:#0f172a;color:#ffffff;font-size:13px;font-weight:500;text-decoration:none;">
+                     Track status &rarr;
+                   </a>
+                 </div>`
+              : ''
+          }
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:18px 4px 0 4px;text-align:center;font-size:12px;color:#94a3b8;">
+          Sent automatically because you provided your email address &middot;
+          <a href="https://isiform.dev" style="color:#64748b;text-decoration:none;">isiform.dev</a>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+async function handleReceiptEmail(request, env) {
+  if (!env?.RESEND_API_KEY) {
+    return jsonResponse({ ok: false, skipped: true, reason: 'Email delivery is not configured yet.' }, 200);
+  }
+
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkEmailRateLimit(clientIp)) {
+    return jsonResponse({ error: 'Too many email requests. Please try again shortly.' }, 429);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  const formId = String(body?.formId || '').trim();
+  const to = String(body?.to || '').trim();
+  if (!FORM_ID_RE.test(formId)) {
+    return jsonResponse({ error: 'Invalid form ID.' }, 400);
+  }
+  if (!EMAIL_RE.test(to) || to.length > 254) {
+    return jsonResponse({ error: 'Invalid recipient email address.' }, 400);
+  }
+
+  // Verify the form exists and is published (prevents open spam relay abuse)
+  const apiOrigin = (env?.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  let formCheck;
+  try {
+    formCheck = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+  } catch {
+    return jsonResponse({ error: 'Unable to verify form status.' }, 502);
+  }
+  if (!formCheck.ok) {
+    return jsonResponse({ error: 'Form not found or closed.' }, 404);
+  }
+
+  const formTitle = String(body?.formTitle || 'Form Response').slice(0, 200);
+  const submissionId = String(body?.submissionId || 'recorded').slice(0, 80);
+  const submittedAt = String(body?.submittedAt || new Date().toISOString()).slice(0, 60);
+  const isEncrypted = Boolean(body?.isEncrypted);
+  const trackUrl = sanitizeHttpUrl(body?.trackUrl || '');
+  const rawItems = Array.isArray(body?.items) ? body.items.slice(0, 120) : [];
+  const items = rawItems.map((it) => ({
+    label: String(it?.label || 'Question').slice(0, 300),
+    value: it?.value,
+  }));
+
+  let submittedAtLabel = submittedAt;
+  try {
+    const dt = new Date(submittedAt);
+    if (!Number.isNaN(dt.getTime())) {
+      submittedAtLabel = dt.toUTCString().replace('GMT', 'UTC');
+    }
+  } catch {
+    // Keep raw string
+  }
+
+  const html = buildReceiptEmailHtml({
+    formTitle,
+    submissionId,
+    submittedAtLabel,
+    isEncrypted,
+    items,
+    trackUrl,
+  });
+
+  const textLines = [
+    `${formTitle} — Copy of your response`,
+    `Reference ID: ${submissionId}`,
+    `Submitted: ${submittedAtLabel}`,
+    '',
+    ...items.map((it) => `${it.label}: ${formatPlainAnswerValue(it.value)}`),
+    ...(trackUrl ? ['', `Track status: ${trackUrl}`] : []),
+  ];
+
+  const fromAddress = env?.EMAIL_FROM || 'isiform <noreply@isiform.dev>';
+
+  let resendResp;
+  try {
+    resendResp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromAddress,
+        to: [to],
+        subject: `Copy of your response: ${formTitle}`,
+        html,
+        text: textLines.join('\n'),
+      }),
+    });
+  } catch {
+    return jsonResponse({ error: 'Unable to reach email service.' }, 502);
+  }
+
+  if (!resendResp.ok) {
+    return jsonResponse({ error: 'Email service rejected the message.' }, 502);
+  }
+
+  return jsonResponse({ ok: true, sentTo: to }, 200);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -269,6 +568,10 @@ export default {
 
     if (url.pathname === '/api/files' && request.method.toUpperCase() === 'GET') {
       return handleFileDownload(request, env);
+    }
+
+    if (url.pathname === '/api/public/receipt-email' && request.method.toUpperCase() === 'POST') {
+      return handleReceiptEmail(request, env);
     }
 
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {

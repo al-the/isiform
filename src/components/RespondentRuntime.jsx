@@ -398,11 +398,62 @@ export default function RespondentRuntime({
           // Ignore malformed redirect URL
         }
       }
+      const submissionId = result?.submissionId || 'recorded';
+      const submittedAt = result?.submittedAt || new Date().toISOString();
+      const isEncrypted = Boolean(result?.isEncrypted || settings?.e2eeEnabled);
+
+      let emailReceiptSentTo = '';
+      if (!isPreviewMode && formId && settings?.autoEmailReceipt !== false) {
+        const emailQ = resolvedQuestions.find((q) => {
+          if (q.type !== 'INPUT_EMAIL') return false;
+          const fUuid = q.fields?.[0]?.uuid;
+          const raw = fUuid ? answers[fUuid] : '';
+          return typeof raw === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw.trim());
+        });
+        if (emailQ) {
+          const recipient = answers[emailQ.fields[0].uuid].trim();
+          const items = resolvedQuestions.map((q) => {
+            const fUuid = q.fields?.[0]?.uuid;
+            return {
+              label: q.title || 'Question',
+              value: fUuid ? answers[fUuid] ?? null : null,
+            };
+          });
+          const trackUrl =
+            settings?.enableStatusTracker !== false && typeof window !== 'undefined'
+              ? `${window.location.origin}/track/${submissionId}`
+              : '';
+          try {
+            const mailResp = await fetch('/api/public/receipt-email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                formId,
+                formTitle: title || 'Form Response',
+                to: recipient,
+                submissionId,
+                submittedAt,
+                isEncrypted,
+                trackUrl,
+                items,
+              }),
+            });
+            const mailData = await mailResp.json().catch(() => ({}));
+            if (mailResp.ok && mailData?.ok) {
+              emailReceiptSentTo = recipient;
+            }
+          } catch {
+            // Never block completion screen if email delivery fails
+          }
+        }
+      }
+
       setCompletedState({
         thankYouIndex: step.thankYouIndex ?? 0,
-        submissionId: result?.submissionId || 'recorded',
-        submittedAt: result?.submittedAt || new Date().toISOString(),
-        isEncrypted: Boolean(result?.isEncrypted || settings?.e2eeEnabled),
+        submissionId,
+        submittedAt,
+        isEncrypted,
+        emailReceiptSentTo,
       });
     } catch (err) {
       setSubmitServerError(err?.message || 'Unable to submit response.');
@@ -1340,6 +1391,11 @@ export default function RespondentRuntime({
                     {new Date(completedState.submittedAt).toLocaleString()}
                   </span>
                 </div>
+                {completedState.emailReceiptSentTo && (
+                  <div style={{ color: 'var(--success)', fontSize: 13 }}>
+                    Copy emailed to <strong>{completedState.emailReceiptSentTo}</strong>
+                  </div>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-outline btn-xs" onClick={downloadReceipt}>

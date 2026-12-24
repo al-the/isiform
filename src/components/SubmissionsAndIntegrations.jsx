@@ -777,6 +777,14 @@ export function SettingsAndWebhooksPanel({
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <input
               type="checkbox"
+              checked={settings.autoEmailReceipt !== false}
+              onChange={(e) => onUpdateSettings({ autoEmailReceipt: e.target.checked })}
+            />
+            Automatically email an HTML copy to respondent when an email field is filled
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
               checked={settings.enableStatusTracker !== false}
               onChange={(e) => onUpdateSettings({ enableStatusTracker: e.target.checked })}
             />

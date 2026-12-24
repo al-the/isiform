@@ -494,7 +494,7 @@ export function createVisualTestQuizTemplate() {
       mentions: [],
     }),
     createBlock('TEXT', 'TEXT', {
-      text: 'Your score: {{@quiz_score|0}} / 3. Correct answers: 1) Dispersion, 2) Geodesic dome, 3) Violet.',
+      text: 'Your score: {{@quiz_score|0}} / 3. Thank you for completing the quiz!',
       mentions: [],
     }),
   ]);
