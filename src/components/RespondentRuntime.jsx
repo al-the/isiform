@@ -29,16 +29,46 @@ import { encryptSubmissionPayload } from '../utils/e2ee.js';
 
 function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId, onChange, onBlur }) {
   const isDrawnValue = typeof value === 'string' && value.startsWith('data:image/');
-  const [mode, setMode] = useState(isDrawnValue ? 'draw' : 'draw');
+  const [mode, setMode] = useState('draw');
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const lastPtRef = useRef(null);
+  const dprRef = useRef(1);
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   useEffect(() => {
     if (typeof value === 'string' && value && !value.startsWith('data:image/')) {
       setMode('type');
     }
   }, []);
+
+  // Size canvas backing store to match its CSS box × devicePixelRatio (prevents stretched/doubled strokes)
+  useEffect(() => {
+    if (mode !== 'draw') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dprRef.current = dpr;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+
+    const existing = valueRef.current;
+    if (typeof existing === 'string' && existing.startsWith('data:image/')) {
+      const img = new Image();
+      img.onload = () => {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        }
+      };
+      img.src = existing;
+    }
+  }, [mode]);
 
   const getPoint = (e) => {
     const canvas = canvasRef.current;
@@ -52,6 +82,7 @@ function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId
 
   const handlePointerDown = (e) => {
     if (disabled) return;
+    e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.setPointerCapture?.(e.pointerId);
@@ -62,13 +93,14 @@ function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId
     if (ctx) {
       ctx.fillStyle = '#111111';
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 1.15 * dprRef.current, 0, Math.PI * 2);
       ctx.fill();
     }
   };
 
   const handlePointerMove = (e) => {
     if (!drawingRef.current || disabled) return;
+    e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -76,7 +108,7 @@ function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId
     const prev = lastPtRef.current || pt;
     if (ctx) {
       ctx.strokeStyle = '#111111';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.2 * dprRef.current;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -139,14 +171,6 @@ function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId
 
       {mode === 'draw' ? (
         <div className="signature-canvas-wrap">
-          {isDrawnValue && !drawingRef.current && (
-            <img
-              src={value}
-              alt="Signature preview"
-              className="signature-saved-overlay"
-              style={{ pointerEvents: 'none' }}
-            />
-          )}
           <canvas
             ref={canvasRef}
             width={560}
