@@ -34,7 +34,6 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 | Status | Area | Milestone | Details | Champion / Contributor | Ref |
 | --- | --- | --- | --- | --- | --- |
 | In Progress | Sharing | Public Updates & Roadmap Page | A clean, simple timeline where form owners can follow new features, fixes, upcoming ideas, and contributors. | @al-the, @antigravity | main |
-| Planned | Languages | Forms in Your Respondent's Language | Automatic translations for form buttons and validation hints, including right-to-left languages. | Community Wanted | #roadmap-languages |
 | Planned | Templates | Community Form Templates | A shared gallery of ready-to-use templates contributed by teachers, event hosts, and teams. | @al-the, Community Wanted | #roadmap-templates |
 | Planned | Insights | Simple Visual Response Summaries | Easy-to-read charts so you can spot trends in survey and quiz responses at a glance. | Community Wanted | #roadmap-charts |
 | Exploring | Offline | Fill Out Forms Offline | Let respondents complete forms even with spotty internet and automatically send answers once reconnected. | Community Wanted | #roadmap-offline |
@@ -45,7 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
-| 2026-12-24 | UI | **Fanned Sample Form Cards on the Home Page** — Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click. | @al-the | main |
+| 2026-12-24 | UI | **Fanned Sample Form Cards on the Home Page** — Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click and added TM on logo. | @al-the | main |
 | 2026-12-24 | Fix | **Direct YouTube Video Links in Video Embeds** — Fixed YouTube video embeds showing Error 153 so form creators can paste any standard YouTube link directly without needing HTML embed code. | @al-the, @antigravity | main |
 | 2026-12-24 | Docs | **Clearer End-to-End Encryption Guide Heading** — Simplified the E2EE guide heading so it is shorter and easier to scan. | @al-the | [d4623d6](https://github.com/al-the/isiform/commit/d4623d6) |
 | 2026-12-24 | UI | **Roadmap Page Brand Lockup** — Added the `favicon.ico × isiform` header lockup on the `/roadmap` updates page. | @al-the, @antigravity | main |
