@@ -198,7 +198,7 @@ Personalize headings, follow-up questions, and Thank You screens with live answe
 
 ![E2EE Storage Mode and Submission Tracking Lifecycle](docs/images/e2ee-and-workflow.svg)
 
-### What is E2EE? (Explained Simply for Teachers)
+### What is E2EE?
 
 **E2EE** stands for **End-to-End Encryption**.
 
