@@ -43,6 +43,8 @@ import {
 import {
   createShortId,
   extractFormTitle,
+  extractFormDescription,
+  buildFormShareMeta,
   normalizeBlockStream,
   reconcileQuestions,
 } from '../shared/engine.js';
@@ -68,15 +70,19 @@ function parseSafe(str, fallback) {
   }
 }
 
-function setRobotsMeta(content) {
+function setMetaTag(attr, key, content) {
   if (typeof document === 'undefined') return;
-  let tag = document.querySelector('meta[name="robots"]');
+  let tag = document.querySelector(`meta[${attr}="${key}"]`);
   if (!tag) {
     tag = document.createElement('meta');
-    tag.setAttribute('name', 'robots');
+    tag.setAttribute(attr, key);
     document.head.appendChild(tag);
   }
   tag.setAttribute('content', content);
+}
+
+function setRobotsMeta(content) {
+  setMetaTag('name', 'robots', content);
 }
 
 // Public Non-PII Submission Receipt & Workflow Status Tracker (/track/:submissionId)
@@ -210,7 +216,26 @@ function PublicRespondentRoute({ formId }) {
         if (!resp.ok) throw new Error(data?.error || 'Published form unavailable.');
         if (active) {
           setPublicForm(data);
-          document.title = `${data.title || 'Form'} — isiform`;
+          const description =
+            typeof data.description === 'string' && data.description.trim()
+              ? data.description.trim()
+              : extractFormDescription(data.blocks);
+          const meta = buildFormShareMeta({
+            formId: data.id || formId,
+            title: data.title || extractFormTitle(data.blocks),
+            description,
+            origin: typeof window !== 'undefined' ? window.location.origin : 'https://isiform.dev',
+          });
+          document.title = meta.pageTitle;
+          setMetaTag('name', 'description', meta.description);
+          setMetaTag('property', 'og:site_name', meta.siteName);
+          setMetaTag('property', 'og:title', meta.title);
+          setMetaTag('property', 'og:description', meta.description);
+          setMetaTag('property', 'og:url', meta.url);
+          setMetaTag('property', 'og:image', meta.imageUrl);
+          setMetaTag('name', 'twitter:title', meta.title);
+          setMetaTag('name', 'twitter:description', meta.description);
+          setMetaTag('name', 'twitter:image', meta.imageUrl);
         }
       } catch (err) {
         if (active) setErrorMsg(err?.message || 'Unable to load form.');

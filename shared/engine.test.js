@@ -11,6 +11,9 @@ import {
   transitionFieldValidationState,
   buildAndVerifySubmission,
   reconcileQuestions,
+  extractFormDescription,
+  buildFormShareMeta,
+  injectFormMetaIntoHtml,
 } from './engine.js';
 import { createStarterShowcaseTemplate } from './templates.js';
 
@@ -175,6 +178,60 @@ test('VO-07: E2EE_V2 HKDF-SHA-256 + AES-GCM AAD round-trip and tamper rejection'
     () => decryptSubmissionPayload(secretKey, { ...envelope, algorithm: 'TAMPERED' }),
     /./
   );
+});
+
+test('Share meta: extractFormDescription extracts intro text and stops before questions', () => {
+  const blocks = [
+    createBlock('FORM_TITLE', 'TEXT', { text: 'Event RSVP' }),
+    createBlock('HIDDEN_FIELDS', 'HIDDEN_FIELDS', { fields: [] }),
+    createBlock('TEXT', 'TEXT', { text: 'Join us on Friday evening.' }),
+    createBlock('TITLE', 'QUESTION', { text: 'Your name' }),
+    createBlock('TEXT', 'TEXT', { text: 'Should not be picked up as form description.' }),
+  ];
+  assert.equal(extractFormDescription(blocks), 'Join us on Friday evening.');
+
+  const noDescBlocks = [
+    createBlock('FORM_TITLE', 'TEXT', { text: 'Quick Poll' }),
+    createBlock('TITLE', 'QUESTION', { text: 'Favorite color?' }),
+  ];
+  assert.equal(extractFormDescription(noDescBlocks), '');
+});
+
+test('Share meta: buildFormShareMeta & injectFormMetaIntoHtml include title, description, trademark, and isiform-logo.png', () => {
+  const metaWithDesc = buildFormShareMeta({
+    formId: 'abc123',
+    title: 'Design "Sprint" & Survey',
+    description: 'Share your thoughts in <2> minutes.',
+    origin: 'https://isiform.dev',
+  });
+  assert.equal(metaWithDesc.siteName, 'Made with isiform');
+  assert.equal(metaWithDesc.imageUrl, 'https://isiform.dev/isiform-logo.png');
+  assert.match(metaWithDesc.description, /Share your thoughts in <2> minutes\..*Made with isiform/);
+
+  const metaNoDesc = buildFormShareMeta({
+    formId: 'xyz789',
+    title: 'Contact Form',
+    description: '',
+    origin: 'https://isiform.dev',
+  });
+  assert.equal(metaNoDesc.description, 'Made with isiform');
+
+  const sampleHtml = `<!doctype html><html><head>
+    <title>isiform</title>
+    <link rel="canonical" href="https://isiform.dev/" />
+    <meta name="description" content="Old" />
+    <meta property="og:title" content="Old OG" />
+    <meta name="twitter:card" content="summary" />
+  </head><body><div id="root"></div></body></html>`;
+
+  const injected = injectFormMetaIntoHtml(sampleHtml, metaWithDesc);
+  assert.ok(injected.includes('<title>Design &quot;Sprint&quot; &amp; Survey — Made with isiform</title>'));
+  assert.ok(injected.includes('<meta property="og:site_name" content="Made with isiform" />'));
+  assert.ok(injected.includes('<meta property="og:image" content="https://isiform.dev/isiform-logo.png" />'));
+  assert.ok(injected.includes('<meta name="twitter:card" content="summary_large_image" />'));
+  assert.ok(injected.includes('<meta name="twitter:image" content="https://isiform.dev/isiform-logo.png" />'));
+  assert.ok(injected.includes('&lt;2&gt;'));
+  assert.ok(!injected.includes('Old OG'));
 });
 
 

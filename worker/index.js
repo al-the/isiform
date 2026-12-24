@@ -1,3 +1,10 @@
+import {
+  extractFormTitle,
+  extractFormDescription,
+  buildFormShareMeta,
+  injectFormMetaIntoHtml,
+} from '../shared/engine.js';
+
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
   'connection',
@@ -567,6 +574,72 @@ async function handleReceiptEmail(request, env) {
   return jsonResponse({ ok: true, sentTo: to }, 200);
 }
 
+const PUBLIC_FORM_CSP =
+  "default-src 'self'; script-src 'self' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https:; frame-ancestors *; object-src 'none'; base-uri 'self'";
+
+async function handlePublicFormPage(request, env, formId) {
+  const url = new URL(request.url);
+  const indexRequest = new Request(new URL('/index.html', url.origin).toString(), {
+    method: 'GET',
+    headers: { Accept: 'text/html' },
+  });
+  const assetResp = await env.ASSETS.fetch(indexRequest);
+
+  const headers = new Headers(assetResp.headers);
+  headers.delete('X-Frame-Options');
+  headers.set('X-Robots-Tag', 'noindex, follow');
+  headers.set('Content-Security-Policy', PUBLIC_FORM_CSP);
+  headers.set('Cache-Control', 'no-cache, must-revalidate');
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+
+  if (request.method.toUpperCase() === 'HEAD') {
+    return new Response(null, { status: assetResp.ok ? 200 : assetResp.status, headers });
+  }
+
+  let html = await assetResp.text();
+  const apiOrigin = getApiOrigin(env);
+  if (apiOrigin && FORM_ID_RE.test(formId)) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      let formResp;
+      try {
+        formResp = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (formResp.ok) {
+        const data = await formResp.json();
+        const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
+        const title = data?.title || extractFormTitle(blocks);
+        const description =
+          typeof data?.description === 'string' && data.description.trim()
+            ? data.description.trim()
+            : extractFormDescription(blocks);
+        const meta = buildFormShareMeta({
+          formId: data?.id || formId,
+          title,
+          description,
+          origin: url.origin,
+        });
+        html = injectFormMetaIntoHtml(html, meta);
+      }
+    } catch {
+      // Fall back cleanly to base SPA HTML if API is unreachable or times out
+    }
+  }
+
+  return new Response(html, {
+    status: assetResp.ok ? 200 : assetResp.status,
+    headers,
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -591,6 +664,13 @@ export default {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return proxyApiRequest(request, env);
     }
+
+    const publicFormMatch = url.pathname.match(/^\/r\/([^/]+)\/?$/);
+    const method = request.method.toUpperCase();
+    if (publicFormMatch && (method === 'GET' || method === 'HEAD')) {
+      return handlePublicFormPage(request, env, decodeURIComponent(publicFormMatch[1]));
+    }
+
     return env.ASSETS.fetch(request);
   },
 };

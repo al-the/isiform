@@ -12,6 +12,9 @@ import {
   validateBlockStream,
   normalizeBlockStream,
   extractFormTitle,
+  extractFormDescription,
+  buildFormShareMeta,
+  injectFormMetaIntoHtml,
   reconcileQuestions,
   buildAndVerifySubmission,
   createShortId,
@@ -834,6 +837,7 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
     return res.json({
       id: form.id,
       title: form.title,
+      description: extractFormDescription(blocks),
       isClosed: Boolean(closedReason),
       closedMessage: closedReason,
       blocks,
@@ -1793,10 +1797,41 @@ app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) =
 
 const distDir = path.join(__dirname, 'dist');
 if (fs.existsSync(distDir)) {
+  const indexHtmlPath = path.join(distDir, 'index.html');
   app.use(express.static(distDir));
+  app.get('/r/:formId', publicFormRateLimit, async (req, res) => {
+    res.setHeader('X-Robots-Tag', 'noindex, follow');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    const { formId } = req.params;
+    try {
+      const baseHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+      if (/^[a-zA-Z0-9_-]{1,40}$/.test(formId)) {
+        const snap = await adminDb.collection('forms').doc(formId).get();
+        if (snap.exists) {
+          const form = snap.data();
+          if (form && form.status === 'PUBLISHED') {
+            const blocks = safeJsonParse(form.publishedBlocksJson, []);
+            const description = extractFormDescription(blocks);
+            const origin = resolveRequestBaseUrl(req);
+            const meta = buildFormShareMeta({
+              formId: form.id || formId,
+              title: form.title || extractFormTitle(blocks),
+              description,
+              origin,
+            });
+            return res.type('html').send(injectFormMetaIntoHtml(baseHtml, meta));
+          }
+        }
+      }
+      return res.type('html').send(baseHtml);
+    } catch (err) {
+      console.error('Public form share meta injection error:', err);
+      return res.sendFile(indexHtmlPath);
+    }
+  });
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
-    res.sendFile(path.join(distDir, 'index.html'));
+    res.sendFile(indexHtmlPath);
   });
 }
 

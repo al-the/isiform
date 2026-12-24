@@ -631,6 +631,128 @@ export function extractFormTitle(blocks) {
   return raw || 'Untitled';
 }
 
+const NON_CONTENT_INTRO_TYPES = new Set([
+  'HIDDEN_FIELDS',
+  'CALCULATED_FIELDS',
+  'CONDITIONAL_LOGIC',
+  'DIVIDER',
+  'LABEL',
+]);
+
+function truncateClean(str, maxLen = 160) {
+  const clean = String(str || '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const cut = lastSpace > Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.replace(/[.,;:!?-]+$/, '').trim()}…`;
+}
+
+export function extractFormDescription(blocks, maxLen = 160) {
+  if (!Array.isArray(blocks)) return '';
+  const titleIdx = blocks.findIndex((b) => b && b.type === 'FORM_TITLE');
+  const startIdx = titleIdx >= 0 ? titleIdx + 1 : 0;
+  const parts = [];
+
+  for (let i = startIdx; i < blocks.length; i += 1) {
+    const b = blocks[i];
+    if (!b || typeof b !== 'object') continue;
+    if (NON_CONTENT_INTRO_TYPES.has(b.type)) continue;
+    if (b.type === 'TEXT') {
+      const text = String(b.payload?.text || '').replace(/\s+/g, ' ').trim();
+      if (text) parts.push(text);
+      if (parts.join(' ').length >= maxLen) break;
+      continue;
+    }
+    break;
+  }
+
+  return truncateClean(parts.join(' '), maxLen);
+}
+
+function escapeHtmlMeta(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildFormShareMeta({ formId, title, description = '', origin = 'https://isiform.dev' } = {}) {
+  const safeOrigin = String(origin || 'https://isiform.dev').trim().replace(/\/+$/, '');
+  const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim() || 'Form';
+  const cleanDesc = truncateClean(description, 140);
+  const trademark = 'Made with isiform';
+  const ogDescription = cleanDesc ? `${cleanDesc} · ${trademark}` : trademark;
+  const pageTitle = `${cleanTitle} — ${trademark}`;
+  const url = formId ? `${safeOrigin}/r/${encodeURIComponent(formId)}` : `${safeOrigin}/`;
+  const imageUrl = `${safeOrigin}/isiform-logo.png`;
+
+  return {
+    pageTitle,
+    title: cleanTitle,
+    description: ogDescription,
+    siteName: trademark,
+    url,
+    imageUrl,
+    imageAlt: `${cleanTitle} — ${trademark}`,
+    imageWidth: 1625,
+    imageHeight: 933,
+    imageType: 'image/png',
+    robots: 'noindex, follow',
+  };
+}
+
+export function injectFormMetaIntoHtml(html, meta) {
+  if (!html || !meta) return html;
+  const t = escapeHtmlMeta(meta.title);
+  const pt = escapeHtmlMeta(meta.pageTitle);
+  const d = escapeHtmlMeta(meta.description);
+  const sn = escapeHtmlMeta(meta.siteName);
+  const u = escapeHtmlMeta(meta.url);
+  const img = escapeHtmlMeta(meta.imageUrl);
+  const imgAlt = escapeHtmlMeta(meta.imageAlt);
+  const robots = escapeHtmlMeta(meta.robots || 'noindex, follow');
+
+  const metaBlock = [
+    `<title>${pt}</title>`,
+    `<link rel="canonical" href="${u}" />`,
+    `<meta name="robots" content="${robots}" />`,
+    `<meta name="description" content="${d}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="${sn}" />`,
+    `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:url" content="${u}" />`,
+    `<meta property="og:title" content="${t}" />`,
+    `<meta property="og:description" content="${d}" />`,
+    `<meta property="og:image" content="${img}" />`,
+    `<meta property="og:image:secure_url" content="${img}" />`,
+    `<meta property="og:image:type" content="${escapeHtmlMeta(meta.imageType || 'image/png')}" />`,
+    `<meta property="og:image:width" content="${escapeHtmlMeta(meta.imageWidth || 1625)}" />`,
+    `<meta property="og:image:height" content="${escapeHtmlMeta(meta.imageHeight || 933)}" />`,
+    `<meta property="og:image:alt" content="${imgAlt}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${t}" />`,
+    `<meta name="twitter:description" content="${d}" />`,
+    `<meta name="twitter:image" content="${img}" />`,
+    `<meta name="twitter:image:alt" content="${imgAlt}" />`,
+  ].join('\n    ');
+
+  let out = String(html);
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, '');
+  out = out.replace(/<link\s+rel=["']canonical["'][^>]*\/?>/gi, '');
+  out = out.replace(
+    /<meta\s+(?:name=["'](?:robots|description|twitter:[^"']+)["']|property=["']og:[^"']+["'])[^>]*\/?>/gi,
+    ''
+  );
+
+  if (/<\/head>/i.test(out)) {
+    return out.replace(/<\/head>/i, `    ${metaBlock}\n  </head>`);
+  }
+  return `${metaBlock}\n${out}`;
+}
+
 export function buildWidgetUnits(blocks) {
   const units = [];
   const seenUnitIds = new Set();
