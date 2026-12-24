@@ -603,7 +603,7 @@ app.get('/api/forms/:formId/verify-owner', requireAuth, async (req, res) => {
     if (!snap.exists) {
       return res.status(404).json({ error: 'Form not found.' });
     }
-    if (snap.data()?.ownerUid !== req.user.uid) {
+    if (snap.data()?.ownerId !== req.user.uid) {
       return res.status(403).json({ error: 'Forbidden.' });
     }
     return res.json({ ok: true, formId });
