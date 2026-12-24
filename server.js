@@ -413,6 +413,22 @@ function isFormCurrentlyActive(form, nowMs) {
   return true;
 }
 
+async function countTotalAuthUsers() {
+  let total = 0;
+  let pageToken;
+  try {
+    do {
+      const res = await adminAuth.listUsers(1000, pageToken);
+      total += res.users.length;
+      pageToken = res.pageToken;
+    } while (pageToken);
+    return total;
+  } catch (err) {
+    console.error('Auth user count error:', err);
+    return null;
+  }
+}
+
 async function computeAndPersistPlatformStats() {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
@@ -424,16 +440,20 @@ async function computeAndPersistPlatformStats() {
   if (
     metaSnap.exists &&
     typeof stored.totalPublishedEver === 'number' &&
+    typeof stored.totalUsers === 'number' &&
     lastReconciledMs > 0 &&
     nowMs - lastReconciledMs < STATS_RECONCILE_INTERVAL_MS
   ) {
     return stored;
   }
 
-  const formsSnap = await adminDb
-    .collection('forms')
-    .select('status', 'isClosed', 'publishedAt', 'submissionCount', 'settingsJson')
-    .get();
+  const [formsSnap, authUserCount] = await Promise.all([
+    adminDb
+      .collection('forms')
+      .select('status', 'isClosed', 'publishedAt', 'submissionCount', 'settingsJson')
+      .get(),
+    countTotalAuthUsers(),
+  ]);
 
   let activePublishedForms = 0;
   let closedOrExpiredPublishedForms = 0;
@@ -467,6 +487,8 @@ async function computeAndPersistPlatformStats() {
     Number(stored.totalSubmissionsEver || 0),
     currentSubmissionsSum
   );
+  const totalUsers =
+    authUserCount !== null ? authUserCount : Number(stored.totalUsers || 0);
 
   const snapshot = {
     totalPublishedEver,
@@ -477,6 +499,7 @@ async function computeAndPersistPlatformStats() {
     draftForms,
     totalFormsCurrent: formsSnap.size,
     totalSubmissionsEver,
+    totalUsers,
     totalPublishActions: Math.max(Number(stored.totalPublishActions || 0), totalPublishedEver),
     lastReconciledAt: nowIso,
     updatedAt: nowIso,
