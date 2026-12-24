@@ -23,17 +23,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </milestone>
-    <milestone id="plan-2" status="Planned" area="Languages">
-      <title>Forms in Your Respondent&apos;s Language</title>
-      <details>Automatic translations for form buttons and validation hints, including right-to-left languages.</details>
-      <champions>
-        <champion display="Community Wanted" url="https://github.com/al-the/isiform/issues" />
-      </champions>
-      <references>
-        <ref kind="tag" label="#roadmap-languages" url="https://isiform.dev/roadmap" />
-      </references>
-    </milestone>
-    <milestone id="plan-3" status="Planned" area="Templates">
+       <milestone id="plan-2" status="Planned" area="Templates">
       <title>Community Form Templates</title>
       <details>A shared gallery of ready-to-use templates contributed by teachers, event hosts, and teams.</details>
       <champions>
@@ -44,7 +34,7 @@
         <ref kind="tag" label="#roadmap-templates" url="https://isiform.dev/roadmap" />
       </references>
     </milestone>
-    <milestone id="plan-4" status="Planned" area="Insights">
+    <milestone id="plan-3" status="Planned" area="Insights">
       <title>Simple Visual Response Summaries</title>
       <details>Easy-to-read charts so you can spot trends in survey and quiz responses at a glance.</details>
       <champions>
