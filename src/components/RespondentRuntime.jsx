@@ -221,6 +221,7 @@ export default function RespondentRuntime({
   const [lockedFieldUuids, setLockedFieldUuids] = useState(() => new Set());
   const [validationMap, setValidationMap] = useState({});
   const [fileErrorMap, setFileErrorMap] = useState({});
+  const [uploadingFileMap, setUploadingFileMap] = useState({});
   const [honeypotVal, setHoneypotVal] = useState('');
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [pageHistory, setPageHistory] = useState([]);
@@ -1123,9 +1124,17 @@ export default function RespondentRuntime({
           const accept = firstBlock?.payload?.accept || '*';
           const maxSizeMb = Number(firstBlock?.payload?.maxSizeMb || 10);
           const localFileErr = fileErrorMap[fieldId] || '';
-          const handlePickedFile = (f) => {
+          const isUploading = Boolean(uploadingFileMap[fieldId]);
+          const fileDisplayLabel =
+            val && typeof val === 'object' && val.__isiformFile
+              ? `${val.name} (${Math.max(1, Math.round((val.size || 0) / 1024))} KB)`
+              : typeof val === 'string'
+              ? val
+              : '';
+          const handlePickedFile = async (f) => {
             if (!f) {
               setFileErrorMap((prev) => ({ ...prev, [fieldId]: '' }));
+              setUploadingFileMap((prev) => ({ ...prev, [fieldId]: false }));
               handleAnswerInput(unit, '');
               return;
             }
@@ -1137,14 +1146,55 @@ export default function RespondentRuntime({
               return;
             }
             setFileErrorMap((prev) => ({ ...prev, [fieldId]: '' }));
-            handleAnswerInput(unit, `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`);
+            if (isPreviewMode || !formId) {
+              handleAnswerInput(unit, `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`);
+              return;
+            }
+
+            setUploadingFileMap((prev) => ({ ...prev, [fieldId]: true }));
+            try {
+              const fd = new FormData();
+              fd.append('file', f);
+              const resp = await fetch(`/api/public/forms/${encodeURIComponent(formId)}/upload`, {
+                method: 'POST',
+                body: fd,
+              });
+              const data = await resp.json().catch(() => ({}));
+              if (!resp.ok || !data?.key) {
+                throw new Error(data?.error || 'Upload failed. Please try again.');
+              }
+              handleAnswerInput(unit, {
+                __isiformFile: true,
+                name: data.name || f.name,
+                size: data.size || f.size,
+                type: data.type || f.type || 'application/octet-stream',
+                key: data.key,
+              });
+            } catch (err) {
+              setFileErrorMap((prev) => ({
+                ...prev,
+                [fieldId]: err?.message || 'Upload failed. Please try again.',
+              }));
+              handleAnswerInput(unit, '');
+            } finally {
+              setUploadingFileMap((prev) => ({ ...prev, [fieldId]: false }));
+            }
           };
           return (
             <div>
-              {val ? (
+              {isUploading ? (
+                <div className="uploaded-file-pill" aria-live="polite">
+                  <Upload size={14} color="var(--fg-secondary)" />
+                  <span style={{ flex: 1, fontSize: 13.5, color: 'var(--fg-secondary)' }}>
+                    Uploading file...
+                  </span>
+                </div>
+              ) : fileDisplayLabel ? (
                 <div className="uploaded-file-pill">
                   <Upload size={14} color="var(--fg-secondary)" />
-                  <span style={{ flex: 1, fontSize: 13.5, wordBreak: 'break-word' }}>{val}</span>
+                  <span style={{ flex: 1, fontSize: 13.5, wordBreak: 'break-word' }}>
+                    {fileDisplayLabel}
+                  </span>
                   {!isLocked && (
                     <button
                       type="button"
@@ -1476,7 +1526,7 @@ export default function RespondentRuntime({
                           ? settings.accentColor
                           : undefined,
                     }}
-                    disabled={submitting}
+                    disabled={submitting || Object.values(uploadingFileMap).some(Boolean)}
                   >
                     <span>{submitting ? 'Submitting...' : primaryButtonLabel}</span>
                     <ArrowRight size={16} />

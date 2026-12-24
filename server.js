@@ -593,6 +593,26 @@ const ALLOWED_WORKFLOW_STATUSES = new Set([
   'Action Required',
 ]);
 
+app.get('/api/forms/:formId/verify-owner', requireAuth, async (req, res) => {
+  try {
+    const formId = String(req.params.formId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{3,40}$/.test(formId)) {
+      return res.status(400).json({ error: 'Invalid form ID.' });
+    }
+    const snap = await adminDb.collection('forms').doc(formId).get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Form not found.' });
+    }
+    if (snap.data()?.ownerUid !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+    return res.json({ ok: true, formId });
+  } catch (err) {
+    console.error('verify-owner error:', err);
+    return res.status(500).json({ error: 'Unable to verify ownership.' });
+  }
+});
+
 app.patch('/api/submissions/:submissionId/status', requireAuth, async (req, res) => {
   try {
     const { submissionId } = req.params;

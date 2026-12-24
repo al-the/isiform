@@ -13,7 +13,18 @@ import {
 } from 'lucide-react';
 import { createShortId } from '../../shared/engine.js';
 import { generateFormKeypair, decryptSubmissionPayload } from '../utils/e2ee.js';
+import { auth } from '../firebase.js';
 import { AiPluginPanel } from './AiPluginPanel.jsx';
+
+function isFileAttachment(val) {
+  return Boolean(val && typeof val === 'object' && val.__isiformFile && typeof val.key === 'string');
+}
+
+function formatFileLabel(val) {
+  const name = val?.name || 'attachment';
+  const kb = typeof val?.size === 'number' && val.size > 0 ? Math.max(1, Math.round(val.size / 1024)) : null;
+  return kb ? `${name} (${kb} KB)` : name;
+}
 
 function parseSafe(jsonStr, fallback) {
   if (!jsonStr) return fallback;
@@ -110,6 +121,42 @@ export function SubmissionsPanel({
     return { encrypted: false, responses: [] };
   };
 
+  const [downloadingKey, setDownloadingKey] = useState('');
+  const [downloadError, setDownloadError] = useState('');
+
+  const downloadAttachment = async (fileObj) => {
+    if (!isFileAttachment(fileObj)) return;
+    setDownloadError('');
+    setDownloadingKey(fileObj.key);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error('Please sign in again to download attachments.');
+      const resp = await fetch(`/api/files?key=${encodeURIComponent(fileObj.key)}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData?.error || 'Could not download file.');
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileObj.name || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setDownloadError(err?.message || 'Could not download file.');
+    } finally {
+      setDownloadingKey('');
+    }
+  };
+
   const exportCsv = () => {
     if (!submissions.length) return;
     const headers = [
@@ -131,6 +178,7 @@ export function SubmissionsPanel({
           if (rowData.encrypted) return '[ENCRYPTED]';
           const val = byQid.get(q.id);
           if (val === undefined || val === null) return '';
+          if (isFileAttachment(val)) return formatFileLabel(val);
           return typeof val === 'object' ? JSON.stringify(val) : String(val);
         }),
       ];
@@ -166,6 +214,22 @@ export function SubmissionsPanel({
             <Download size={14} /> Export CSV
           </button>
         </div>
+
+        {downloadError && (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--danger-border)',
+              background: 'var(--danger-bg)',
+              color: 'var(--danger)',
+              fontSize: 13,
+            }}
+          >
+            {downloadError}
+          </div>
+        )}
 
         {/* E2EE Client-Side Unlock Bar */}
         {(hasEncryptedRows || form.settings?.e2eeEnabled) && (
@@ -312,6 +376,37 @@ export function SubmissionsPanel({
                                   padding: 2,
                                 }}
                               />
+                            </td>
+                          );
+                        }
+                        if (isFileAttachment(ans)) {
+                          const isDownloading = downloadingKey === ans.key;
+                          return (
+                            <td key={q.id}>
+                              <button
+                                type="button"
+                                onClick={() => downloadAttachment(ans)}
+                                disabled={isDownloading}
+                                title={`Download ${ans.name}`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: 'var(--fg)',
+                                  fontSize: 'inherit',
+                                  fontWeight: 500,
+                                  cursor: isDownloading ? 'wait' : 'pointer',
+                                  textDecoration: 'underline',
+                                  textDecorationColor: 'var(--border-strong)',
+                                  textUnderlineOffset: 3,
+                                }}
+                              >
+                                <Download size={12} style={{ flexShrink: 0, opacity: 0.7 }} />
+                                <span>{isDownloading ? 'Downloading…' : ans.name}</span>
+                              </button>
                             </td>
                           );
                         }

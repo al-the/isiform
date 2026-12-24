@@ -10,5 +10,11 @@
   },
   "vars": {
     "API_ORIGIN": "https://isiform-808798380461.asia-south1.run.app"
-  }
+  },
+  "r2_buckets": [
+    {
+      "binding": "ATTACHMENTS",
+      "bucket_name": "isiform-attachments"
+    }
+  ]
 }
