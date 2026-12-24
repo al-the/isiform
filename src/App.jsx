@@ -29,6 +29,7 @@ import {
   Save,
   ArrowRight,
   CheckCircle2,
+  Milestone,
 } from 'lucide-react';
 import {
   auth,
@@ -55,6 +56,7 @@ import {
 import BlockStreamEditor from './components/BlockStreamEditor.jsx';
 import RespondentRuntime from './components/RespondentRuntime.jsx';
 import LandingPage from './components/LandingPage.jsx';
+import RoadmapPage from './components/RoadmapPage.jsx';
 import {
   SubmissionsPanel,
   SharePanel,
@@ -360,18 +362,54 @@ function makeUnsavedWorkingForm(templateBuilder = TEMPLATE_GALLERY[0].build) {
 }
 
 export default function App() {
-  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
+  const [startInEditor, setStartInEditor] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onPopState = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateTo = useCallback((nextPath, { openEditor = false } = {}) => {
+    setStartInEditor(openEditor);
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
   const respondentMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)/);
   if (respondentMatch) return <PublicRespondentRoute formId={respondentMatch[1]} />;
 
   const trackerMatch = pathname.match(/^\/track\/([a-zA-Z0-9_-]+)/);
   if (trackerMatch) return <PublicStatusTrackerRoute submissionId={trackerMatch[1]} />;
 
-  return <StudioWorkspace />;
+  if (/^\/(?:roadmap|timeline|changelog)\/?$/i.test(pathname)) {
+    return (
+      <RoadmapPage
+        onNavigateHome={() => navigateTo('/', { openEditor: false })}
+        onStartDraft={() => navigateTo('/', { openEditor: true })}
+      />
+    );
+  }
+
+  return (
+    <StudioWorkspace
+      initialOpenEditor={startInEditor}
+      onOpenRoadmap={() => navigateTo('/roadmap')}
+    />
+  );
 }
 
-function StudioWorkspace() {
-  const [showLanding, setShowLanding] = useState(true);
+function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
+  const [showLanding, setShowLanding] = useState(!initialOpenEditor);
   const [user, setUser] = useState(null);
   const getIdToken = useCallback(async () => {
     if (!user) return null;
@@ -784,6 +822,7 @@ function StudioWorkspace() {
           setActiveTab('editor');
           setShowLanding(false);
         }}
+        onOpenRoadmap={onOpenRoadmap}
       />
     );
   }
@@ -1038,6 +1077,23 @@ function StudioWorkspace() {
                   <LayoutGrid size={15} /> Browse templates
                 </span>
               </button>
+
+              <a
+                href="/roadmap"
+                className="drawer-form-item"
+                style={{ textDecoration: 'none' }}
+                onClick={(e) => {
+                  if (onOpenRoadmap && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    setDrawerOpen(false);
+                    onOpenRoadmap();
+                  }
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Milestone size={15} /> Roadmap &amp; timeline
+                </span>
+              </a>
 
               {user ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', fontSize: 12.5, color: 'var(--fg-secondary)' }}>

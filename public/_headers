@@ -21,6 +21,10 @@
 /sitemap.xml
   Cache-Control: public, max-age=86400
 
+/roadmap.xml
+  Content-Type: application/xml; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
 /
   Cache-Control: no-cache, must-revalidate
 

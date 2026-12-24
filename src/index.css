@@ -2857,6 +2857,299 @@ body.isiform-reordering * {
 }
 
 /* =========================================================================
+   Logspot-Style Updates & Roadmap Timeline (/roadmap)
+   ========================================================================= */
+.logspot-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.logspot-topbar {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 20px 24px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  z-index: 10;
+}
+
+.logspot-container {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 48px 24px 72px;
+  flex: 1;
+}
+
+.logspot-intro {
+  margin-bottom: 56px;
+}
+
+.logspot-heading {
+  margin: 0 0 14px;
+  font-size: clamp(2rem, 4vw, 2.55rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: var(--fg);
+}
+
+.logspot-subtitle {
+  margin: 0;
+  max-width: 54ch;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--fg-secondary);
+}
+
+.logspot-feedback-link {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+  transition: text-decoration-color var(--dur-fast) var(--ease-zen);
+}
+
+.logspot-feedback-link:hover {
+  text-decoration-color: var(--fg);
+}
+
+/* Vertical Timeline Grid (Date | Rail | Content) */
+.logspot-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.logspot-item {
+  display: grid;
+  grid-template-columns: 124px 28px minmax(0, 1fr);
+  column-gap: 12px;
+  position: relative;
+}
+
+.logspot-date-col {
+  padding-top: 3px;
+  text-align: right;
+}
+
+.logspot-date {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.logspot-upcoming-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.logspot-rail-col {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.logspot-rail-col::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1px;
+  background: var(--border);
+}
+
+.logspot-item:last-child .logspot-rail-col::before {
+  display: none;
+}
+
+.logspot-dot {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--fg-placeholder);
+  flex-shrink: 0;
+}
+
+.logspot-dot-prism {
+  width: 11px;
+  height: 11px;
+  margin-top: 7px;
+  border: none;
+  background: conic-gradient(
+    from 210deg,
+    #ff6b9d,
+    #fbbf24,
+    #34d399,
+    #38bdf8,
+    #a78bfa,
+    #ff6b9d
+  );
+  box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.14);
+}
+
+.logspot-body {
+  padding-bottom: 48px;
+}
+
+.logspot-item:last-child .logspot-body {
+  padding-bottom: 12px;
+}
+
+.logspot-post-head {
+  margin-bottom: 8px;
+}
+
+.logspot-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.logspot-badge-new {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.logspot-badge-fixed {
+  background: #fffbeb;
+  color: var(--amber);
+}
+
+.logspot-badge-improved {
+  background: var(--bg-muted);
+  color: var(--fg-secondary);
+}
+
+.logspot-post-title {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.32;
+  color: var(--fg);
+}
+
+.logspot-post-text {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.68;
+  color: var(--fg-secondary);
+}
+
+.logspot-bullet-list {
+  margin: 14px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--fg-secondary);
+}
+
+.logspot-bullet-list strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.logspot-authors {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.logspot-author-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-zen);
+}
+
+.logspot-author-pill:hover {
+  color: var(--fg);
+}
+
+.logspot-author-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-muted);
+  border: 1px solid var(--border);
+  color: var(--fg-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.logspot-footer {
+  padding-bottom: 28px;
+}
+
+@media (max-width: 640px) {
+  .logspot-topbar {
+    padding: 16px 18px 0;
+  }
+
+  .logspot-container {
+    padding: 32px 18px 52px;
+  }
+
+  .logspot-intro {
+    margin-bottom: 40px;
+  }
+
+  .logspot-item {
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  .logspot-date-col {
+    grid-column: 2;
+    text-align: left;
+    padding-top: 0;
+    margin-bottom: 6px;
+  }
+
+  .logspot-rail-col {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .logspot-body {
+    grid-column: 2;
+    padding-bottom: 38px;
+  }
+}
+
+/* =========================================================================
    Reduced Motion Compliance
    ========================================================================= */
 @media (prefers-reduced-motion: reduce) {

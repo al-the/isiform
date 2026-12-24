@@ -1,0 +1,63 @@
+# isiform Open-Source Roadmap & Contribution Timeline
+
+Welcome to the public roadmap and contribution ledger for **[isiform](https://isiform.dev)** — an open-source, document-first form builder maintained by **Malim AI Labs Social Enterprise** and the open-source community.
+
+- **User-Facing Updates Page:** [https://isiform.dev/roadmap](https://isiform.dev/roadmap) (clean Logspot-style timeline for form owners)
+- **Machine-Readable XML Feed:** [https://isiform.dev/roadmap.xml](https://isiform.dev/roadmap.xml) (`public/roadmap.xml`)
+- **Contribution Guide:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
+
+---
+
+## Mandatory Contributor Rule (`main` Branch Policy)
+
+> [!IMPORTANT]
+> **Every commit or pull request merged into `main` MUST update `ROADMAP.md`.**
+> Every new feature added, issue or bug solved, security improvement, UI polish, documentation update, or infrastructure change must be recorded below along with the **contributor handle** (`@username`) and **commit / issue / PR reference**.
+
+### How Contributors Update This File
+
+1. Prepend a new row at the **top** of [`## Contribution Timeline`](#contribution-timeline) (newest UTC date first, `YYYY-MM-DD`).
+2. Pick a `Type`:
+   - **Shown on the public `/roadmap` page for form owners** (write these in plain, friendly everyday language — no developer jargon!): `Feature`, `Fix`, `UI`, `Docs`, `Security`.
+   - **Recorded in GitHub & `roadmap.xml` for open-source engineering transparency** (hidden from non-technical form owners on `/roadmap`): `Infra`.
+3. Include your GitHub handle (`@your-handle`) and commit SHA or issue/PR (`#123`, `PR #124`).
+4. Run `npm run sync:roadmap` (also run automatically by the Git `pre-commit` hook and `npm run build`) and verify with `npm test`.
+
+```markdown
+| 2026-12-24 | Feature | **Plain-English Title** — Short, friendly summary of how this helps form owners or respondents. | @your-github-handle | #123 |
+```
+
+---
+
+## Planned Roadmap
+
+| Status | Area | Milestone | Details | Champion / Contributor | Ref |
+| --- | --- | --- | --- | --- | --- |
+| In Progress | Sharing | Public Updates & Roadmap Page | A clean, simple timeline where form owners can follow new features, fixes, upcoming ideas, and contributors. | @al-the, @antigravity | main |
+| Planned | Languages | Forms in Your Respondent's Language | Automatic translations for form buttons and validation hints, including right-to-left languages. | Community Wanted | #roadmap-languages |
+| Planned | Templates | Community Form Templates | A shared gallery of ready-to-use templates contributed by teachers, event hosts, and teams. | @al-the, Community Wanted | #roadmap-templates |
+| Planned | Insights | Simple Visual Response Summaries | Easy-to-read charts so you can spot trends in survey and quiz responses at a glance. | Community Wanted | #roadmap-charts |
+| Exploring | Offline | Fill Out Forms Offline | Let respondents complete forms even with spotty internet and automatically send answers once reconnected. | Community Wanted | #roadmap-offline |
+
+---
+
+## Contribution Timeline
+
+| Date | Type | Feature or Issue Solved | Contributor | Ref |
+| --- | --- | --- | --- | --- |
+| 2026-12-24 | Feature | **Public Updates & Roadmap Timeline** — Added a simple `/roadmap` page so form owners can follow new features, fixes, upcoming ideas, and the contributors behind them. | @al-the, @antigravity | main |
+| 2026-12-24 | Infra | **Automated `ROADMAP.md` & `roadmap.xml` Commit Enforcement** — Added isomorphic parser, XML feed generator, Git `pre-commit` hook, PR checklist, and GitHub Actions CI gate requiring `ROADMAP.md` updates on `main`. | @al-the, @antigravity | main |
+| 2026-12-24 | Feature | **Rich Previews When Sharing Form Links** — Sharing a published form link on WhatsApp, Telegram, Slack, X, or email now automatically displays your form's title and introduction card. | @antigravity, @al-the | [935fc38](https://github.com/al-the/isiform/commit/935fc38), [ed17206](https://github.com/al-the/isiform/commit/ed17206), [cf42002](https://github.com/al-the/isiform/commit/cf42002) |
+| 2026-12-24 | Infra | **Backend Origin Secret & Platform User Counter** — Required `API_ORIGIN` environment secret in the edge Worker proxy and added `totalUsers` aggregation in `_meta/stats`. | @al-the | [cd734f4](https://github.com/al-the/isiform/commit/cd734f4), [979360a](https://github.com/al-the/isiform/commit/979360a) |
+| 2026-12-24 | Feature | **Automatic Email Receipts & Private Quiz Answers** — Respondents who enter their email address now automatically receive a clean copy of their submitted answers, and quiz answer keys stay hidden from respondents by default. | @al-the | [b318de6](https://github.com/al-the/isiform/commit/b318de6) |
+| 2026-12-24 | Feature | **File Attachments Up to 10 MB** — Respondents can now upload documents, PDFs, and images up to 10 MB directly in your forms, with private one-click downloads for the form owner in the Responses tab. | @al-the | [ab2ddb2](https://github.com/al-the/isiform/commit/ab2ddb2), [10c1c04](https://github.com/al-the/isiform/commit/10c1c04), [298ff87](https://github.com/al-the/isiform/commit/298ff87) |
+| 2026-12-24 | Fix | **Smoother Signatures on Phones & Tablets** — Fixed doubled lines when signing with a finger on touch screens and made handwritten signatures sharp and clear on mobile displays. | @al-the | [5cd7f54](https://github.com/al-the/isiform/commit/5cd7f54) |
+| 2026-12-23 | UI | **Streamlined Block Menu Without Unused Payment Block** — Simplified the `/` block menu so form creators only see ready-to-use free form blocks. | @antigravity | [6b9479d](https://github.com/al-the/isiform/commit/6b9479d) |
+| 2026-12-23 | Infra | **Search Indexing, Sitemap & Asset Caching** — Added `robots.txt`, `sitemap.xml`, canonical `isiform.dev` redirect, and immutable asset cache headers. | @antigravity, @al-the | [814155f](https://github.com/al-the/isiform/commit/814155f), [8820e65](https://github.com/al-the/isiform/commit/8820e65) |
+| 2026-12-23 | Feature | **Draft & Edit Forms with AI Assistants** — Connect ChatGPT, Gemini, or Claude from your form Settings to draft questions, update options, and publish forms from a simple conversation. | @antigravity | [ae30bea](https://github.com/al-the/isiform/commit/ae30bea), [eb8bc71](https://github.com/al-the/isiform/commit/eb8bc71), [2f50343](https://github.com/al-the/isiform/commit/2f50343) |
+| 2026-12-23 | UI | **Cleaner Slash Menu, Draft Tab & Feedback Link** — Renamed the Build tab to Draft, polished the `/` block menu on small screens, added the custom favicon, and linked Feedback in the footer. | @al-the | [6044018](https://github.com/al-the/isiform/commit/6044018), [581227a](https://github.com/al-the/isiform/commit/581227a), [20482bb](https://github.com/al-the/isiform/commit/20482bb), [967354f](https://github.com/al-the/isiform/commit/967354f) |
+| 2026-12-23 | Docs | **Everyday Guide to Private Encrypted Forms** — Rewrote the End-to-End Encryption guide in plain, teacher-friendly language so anyone can safely collect confidential responses. | @al-the | [7892b46](https://github.com/al-the/isiform/commit/7892b46) |
+| 2026-12-23 | Feature | **Start Immediately with a Blank Form** — Opening the editor now starts you on a clean blank page instead of a pre-filled sample form, while templates remain one click away. | @al-the | [a46c9a3](https://github.com/al-the/isiform/commit/a46c9a3) |
+| 2026-12-23 | Infra | **Cloudflare Edge Hosting & Open-Source Governance** — Configured `isiform.dev` Cloudflare Workers hosting, MIT open-source release files, and background published-form stats counters. | @al-the | [c7655d4](https://github.com/al-the/isiform/commit/c7655d4), [d8fd41e](https://github.com/al-the/isiform/commit/d8fd41e), [b35802a](https://github.com/al-the/isiform/commit/b35802a), [18e37e2](https://github.com/al-the/isiform/commit/18e37e2) |
+| 2026-12-23 | Security | **Stronger Form Privacy & Protection** — Upgraded end-to-end encryption and spam protections to keep your forms and respondent answers safe by default. | @al-the | [99feadf](https://github.com/al-the/isiform/commit/99feadf) |
+| 2026-12-23 | Feature | **isiform 1.0 Launch** — Launched isiform as a free, open-source form builder where creating a form feels as calm and simple as writing a document—complete with branching questions, repeatable tables, quizzes, user guide, and status receipts. | @al-the | [252f516](https://github.com/al-the/isiform/commit/252f516), [af85c49](https://github.com/al-the/isiform/commit/af85c49), [20a47d9](https://github.com/al-the/isiform/commit/20a47d9) |

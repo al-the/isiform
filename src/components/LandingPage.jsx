@@ -3,7 +3,7 @@ import { PenLine, Lock, GitBranch, Plus } from 'lucide-react';
 
 const SHOW_PUBLISHED_COUNTER = true;
 
-export default function LandingPage({ onStartDraft }) {
+export default function LandingPage({ onStartDraft, onOpenRoadmap }) {
   const [publishedCount, setPublishedCount] = useState(null);
 
   useEffect(() => {
@@ -147,6 +147,20 @@ export default function LandingPage({ onStartDraft }) {
       {/* Quiet Copyright Footer */}
       <footer className="landing-footer">
         <nav className="landing-footer-links" aria-label="Footer links">
+          <a
+            href="/roadmap"
+            id="link-landing-roadmap"
+            className="landing-prism-link"
+            onClick={(e) => {
+              if (onOpenRoadmap && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                onOpenRoadmap();
+              }
+            }}
+          >
+            Roadmap
+          </a>
+          <span className="landing-meta-sep" aria-hidden="true">|</span>
           <a
             href="https://isiform.dev/r/FkHPhs"
             target="_blank"

@@ -67,9 +67,11 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Start Vite development server |
-| `npm run build` | Build production frontend into `dist/` |
+| `npm run build` | Validate `ROADMAP.md`, sync `public/roadmap.xml`, and build production frontend into `dist/` |
 | `npm start` | Start Express API & static file server |
-| `npm test` | Run unit tests for the form engine (`shared/engine.test.js`) and AI plugin (`shared/ai-plugin.test.js`) |
+| `npm test` | Run unit tests for the form engine (`shared/engine.test.js`), AI plugin (`shared/ai-plugin.test.js`), and roadmap ledger (`shared/roadmap.test.js`) |
+| `npm run sync:roadmap` | Regenerate `public/roadmap.xml` from `ROADMAP.md` |
+| `npm run check:roadmap` | Validate `ROADMAP.md` schema and verify `public/roadmap.xml` parity |
 | `npm run lint:rules` | Lint `firestore.rules` with Firebase security rules ESLint plugin |
 
 ---
@@ -78,12 +80,19 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 
 ```text
 .
+├── ROADMAP.md              # Canonical open-source roadmap & chronological contribution timeline
 ├── shared/
 │   ├── engine.js           # Isomorphic 1D block stream, logic & validation engine
 │   ├── engine.test.js      # Node.js unit tests for engine guarantees
 │   ├── ai-plugin.js        # AI catalog, spec compiler, OpenAPI 3.1 & MCP tool definitions
 │   ├── ai-plugin.test.js   # Unit tests for AI plugin compilation & validation
+│   ├── roadmap.js          # Isomorphic ROADMAP.md parser, schema validator & XML builder
+│   ├── roadmap.test.js     # Unit tests for roadmap ledger & XML parity
 │   └── templates.js        # Built-in form & quiz template gallery
+├── scripts/
+│   ├── sync-roadmap-xml.js # Syncs public/roadmap.xml from ROADMAP.md
+│   ├── verify-roadmap-updated.js # Enforces ROADMAP.md updates in Git hooks & CI
+│   └── git-hooks/          # Local pre-commit hook enforcing ROADMAP.md updates
 ├── plugins/
 │   ├── README.md           # Quick endpoints & multi-platform AI setup index
 │   ├── chatgpt/            # Custom GPT Actions instructions
@@ -92,6 +101,7 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 ├── src/
 │   ├── components/
 │   │   ├── LandingPage.jsx
+│   │   ├── RoadmapPage.jsx # Dedicated /roadmap public transparency & timeline page
 │   │   ├── BlockStreamEditor.jsx
 │   │   ├── LogicBlockEditor.jsx
 │   │   ├── RespondentRuntime.jsx
@@ -102,7 +112,7 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 │   ├── App.jsx
 │   ├── firebase.js
 │   └── index.css
-├── public/                 # Static assets served at /
+├── public/                 # Static assets & auto-synced roadmap.xml served at /
 ├── server.js               # Express API, AI/MCP endpoints, webhooks & static host
 ├── firestore.rules         # Cloud Firestore security rules
 └── firebase-blueprint.json # Firestore data model schema
@@ -110,7 +120,14 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 
 ---
 
-## Contributing & Security
+## Open-Source Roadmap, Contributing & Security
+
+We build in the open with full contributor transparency:
+- **Live Roadmap & Contribution Timeline:** [https://isiform.dev/roadmap](https://isiform.dev/roadmap)
+- **Canonical Ledger (`ROADMAP.md`):** [ROADMAP.md](ROADMAP.md)
+- **Machine-Readable XML Feed:** [https://isiform.dev/roadmap.xml](https://isiform.dev/roadmap.xml) (`public/roadmap.xml`)
+
+> **Mandatory Contributor Rule:** Every commit or pull request to `main` that adds a feature or resolves an issue/bug/security item **must** prepend an entry to [`ROADMAP.md`](ROADMAP.md) with the contributor's GitHub handle (`@username`) and run `npm run sync:roadmap`. This is automatically enforced via our Git `pre-commit` hook and GitHub Actions CI.
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
 
