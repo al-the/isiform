@@ -665,7 +665,10 @@ textarea:focus-visible {
 .published-trademark {
   margin-top: 26px;
   display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
+  gap: 8px;
   width: 100%;
 }
 
@@ -690,6 +693,17 @@ textarea:focus-visible {
 .published-trademark-logo {
   font-size: 20px;
   color: var(--fg);
+}
+
+.published-disclaimer {
+  margin: 0;
+  max-width: 560px;
+  padding: 0 16px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--fg-muted);
+  opacity: 0.85;
 }
 
 .doc-quick-actions {

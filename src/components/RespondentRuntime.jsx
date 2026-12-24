@@ -1433,6 +1433,14 @@ export default function RespondentRuntime({
             <span>Made with</span>
             <span className="brand-schoolbell published-trademark-logo">isiform</span>
           </a>
+          {!isPreviewMode && (
+            <p className="published-disclaimer">
+              This content is created by the owner of the form. The data you submit will be sent to
+              the form owner. Isiform is not responsible for the privacy or security practices of
+              its customers, including those of this form owner. Never give out your password in
+              this form.
+            </p>
+          )}
         </footer>
       </div>
     );
@@ -1620,6 +1628,14 @@ export default function RespondentRuntime({
             <span>Made with</span>
             <span className="brand-schoolbell published-trademark-logo">isiform</span>
           </a>
+          {!isPreviewMode && (
+            <p className="published-disclaimer">
+              This content is created by the owner of the form. The data you submit will be sent to
+              the form owner. Isiform is not responsible for the privacy or security practices of
+              its customers, including those of this form owner. Never give out your password in
+              this form.
+            </p>
+          )}
         </footer>
       </div>
     </div>
