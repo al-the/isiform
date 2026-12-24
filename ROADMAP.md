@@ -45,6 +45,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | Docs | **Clearer End-to-End Encryption Guide Heading** — Simplified the E2EE guide heading so it is shorter and easier to scan. | @al-the | [d4623d6](https://github.com/al-the/isiform/commit/d4623d6) |
 | 2026-12-24 | UI | **Roadmap Page Brand Lockup** — Added the `favicon.ico × isiform` header lockup on the `/roadmap` updates page. | @al-the, @antigravity | main |
 | 2026-12-24 | Feature | **Public Updates & Roadmap Timeline** — Added a simple `/roadmap` page so form owners can follow new features, fixes, upcoming ideas, and the contributors behind them. | @al-the, @antigravity | main |
 | 2026-12-24 | Infra | **Automated `ROADMAP.md` & `roadmap.xml` Commit Enforcement** — Added isomorphic parser, XML feed generator, Git `pre-commit` hook, PR checklist, and GitHub Actions CI gate requiring `ROADMAP.md` updates on `main`. | @al-the, @antigravity | main |
