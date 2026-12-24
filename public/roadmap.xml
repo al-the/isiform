@@ -68,7 +68,7 @@
   <timeline>
     <entry id="entry-1" date="2026-12-24" type="UI">
       <title>Fanned Sample Form Cards on the Home Page</title>
-      <summary>Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click.</summary>
+      <summary>Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click and added TM on logo.</summary>
       <contributors>
         <contributor handle="al-the" display="@al-the" url="https://github.com/al-the" />
       </contributors>
