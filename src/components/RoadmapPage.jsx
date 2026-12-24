@@ -95,10 +95,20 @@ export default function RoadmapPage({ onNavigateHome, onStartDraft }) {
         <a
           href="/"
           id="roadmap-home-link"
-          className="brand-schoolbell-link"
+          className="brand-schoolbell-link logspot-brand-lockup"
           aria-label="isiform home"
           onClick={handleHomeClick}
         >
+          <img
+            src="/favicon.ico"
+            alt=""
+            className="logspot-brand-icon"
+            width="22"
+            height="22"
+          />
+          <span className="logspot-brand-x" aria-hidden="true">
+            ×
+          </span>
           <span className="brand-schoolbell">isiform</span>
         </a>
 

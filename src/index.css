@@ -2877,6 +2877,26 @@ body.isiform-reordering * {
   z-index: 10;
 }
 
+.logspot-brand-lockup {
+  gap: 8px;
+}
+
+.logspot-brand-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.logspot-brand-x {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--muted, #71717a);
+  line-height: 1;
+  user-select: none;
+}
+
 .logspot-container {
   width: 100%;
   max-width: 780px;

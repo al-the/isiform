@@ -45,6 +45,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | UI | **Roadmap Page Brand Lockup** — Added the `favicon.ico × isiform` header lockup on the `/roadmap` updates page. | @al-the, @antigravity | main |
 | 2026-12-24 | Feature | **Public Updates & Roadmap Timeline** — Added a simple `/roadmap` page so form owners can follow new features, fixes, upcoming ideas, and the contributors behind them. | @al-the, @antigravity | main |
 | 2026-12-24 | Infra | **Automated `ROADMAP.md` & `roadmap.xml` Commit Enforcement** — Added isomorphic parser, XML feed generator, Git `pre-commit` hook, PR checklist, and GitHub Actions CI gate requiring `ROADMAP.md` updates on `main`. | @al-the, @antigravity | main |
 | 2026-12-24 | Feature | **Rich Previews When Sharing Form Links** — Sharing a published form link on WhatsApp, Telegram, Slack, X, or email now automatically displays your form's title and introduction card. | @antigravity, @al-the | [935fc38](https://github.com/al-the/isiform/commit/935fc38), [ed17206](https://github.com/al-the/isiform/commit/ed17206), [cf42002](https://github.com/al-the/isiform/commit/cf42002) |
