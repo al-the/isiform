@@ -1,4 +1,6 @@
-# isiform
+![isiform logo](./public/isiform-logo.png)
+
+# isiform is easy
 
 An open-source, minimalist document-first form builder. Write forms like a document—with branching logic, repeatable tables, live score calculations, submission receipts, and optional zero-knowledge end-to-end encryption.
 
