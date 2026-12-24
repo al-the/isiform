@@ -45,6 +45,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | Fix | **Direct YouTube Video Links in Video Embeds** — Fixed YouTube video embeds showing Error 153 so form creators can paste any standard YouTube link directly without needing HTML embed code. | @al-the, @antigravity | main |
 | 2026-12-24 | Docs | **Clearer End-to-End Encryption Guide Heading** — Simplified the E2EE guide heading so it is shorter and easier to scan. | @al-the | [d4623d6](https://github.com/al-the/isiform/commit/d4623d6) |
 | 2026-12-24 | UI | **Roadmap Page Brand Lockup** — Added the `favicon.ico × isiform` header lockup on the `/roadmap` updates page. | @al-the, @antigravity | main |
 | 2026-12-24 | Feature | **Public Updates & Roadmap Timeline** — Added a simple `/roadmap` page so form owners can follow new features, fixes, upcoming ideas, and the contributors behind them. | @al-the, @antigravity | main |

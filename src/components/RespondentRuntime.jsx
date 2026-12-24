@@ -602,7 +602,7 @@ export default function RespondentRuntime({
                 src={media.src}
                 title={b.payload.caption || 'Embedded video'}
                 sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                referrerPolicy="no-referrer"
+                referrerPolicy="strict-origin-when-cross-origin"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
                 style={{
