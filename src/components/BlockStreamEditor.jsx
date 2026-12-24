@@ -1816,6 +1816,9 @@ export default function BlockStreamEditor({
                       />
                     </label>
                   </div>
+                  <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                    Maximum upload size is 10 MB per file.
+                  </span>
                 </div>
               )}
 
