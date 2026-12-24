@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | Security | **Published-Form Security Disclaimer** — Added a clear footer disclaimer to published forms explaining data sharing with form owners, isiform's responsibility limits, and password safety. | @al-the | [1be5325](https://github.com/al-the/isiform/commit/1be5325) |
 | 2026-12-24 | Infra | **Reorganized Planned Roadmap Milestones** — Updated the roadmap XML milestone numbering and removed the unavailable planned language milestone. | @al-the | [5f1cbcb](https://github.com/al-the/isiform/commit/5f1cbcb) |
 | 2026-12-24 | UI | **Fanned Sample Form Cards on the Home Page** — Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click and added TM on logo. | @al-the | main |
 | 2026-12-24 | Fix | **Direct YouTube Video Links in Video Embeds** — Fixed YouTube video embeds showing Error 153 so form creators can paste any standard YouTube link directly without needing HTML embed code. | @al-the, @antigravity | main |
