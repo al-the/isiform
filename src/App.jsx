@@ -822,6 +822,15 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
           setActiveTab('editor');
           setShowLanding(false);
         }}
+        onSelectTemplate={(templateId) => {
+          const tpl = TEMPLATE_GALLERY.find((item) => item.id === templateId);
+          if (tpl) {
+            setWorkingForm(makeUnsavedWorkingForm(tpl.build));
+            showToast(`Loaded ${tpl.name}`);
+          }
+          setActiveTab('editor');
+          setShowLanding(false);
+        }}
         onOpenRoadmap={onOpenRoadmap}
       />
     );
