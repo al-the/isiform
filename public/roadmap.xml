@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Auto-generated from ROADMAP.md. Update ROADMAP.md on every commit to main and run "npm run sync:roadmap". -->
-<roadmap project="isiform" repository="https://github.com/al-the/isiform" page="https://isiform.dev/roadmap" lastUpdated="2026-12-24">
+<roadmap project="isiform" repository="https://github.com/al-the/isiform" page="https://isiform.dev/roadmap" lastUpdated="2026-12-25">
   <governance>
     <policy>Every commit or pull request merged to main that adds a feature or resolves an issue/bug/security item MUST update ROADMAP.md (and sync public/roadmap.xml) with the date, type, description, reference, and contributor handle.</policy>
     <source>https://github.com/al-the/isiform/blob/main/ROADMAP.md</source>
     <contributing>https://github.com/al-the/isiform/blob/main/CONTRIBUTING.md</contributing>
   </governance>
-  <summary totalUpdates="22" features="7" fixesAndSecurity="4" uiAndDocs="11" plannedMilestones="4" contributors="2" />
+  <summary totalUpdates="23" features="7" fixesAndSecurity="4" uiAndDocs="12" plannedMilestones="4" contributors="2" />
   <contributors>
-    <contributor handle="al-the" url="https://github.com/al-the" contributions="20" latestDate="2026-12-24" />
+    <contributor handle="al-the" url="https://github.com/al-the" contributions="21" latestDate="2026-12-25" />
     <contributor handle="antigravity" url="https://github.com/al-the/isiform/commits/main" contributions="8" latestDate="2026-12-24" role="ai-pair-programmer" />
   </contributors>
   <planned>
@@ -56,7 +56,17 @@
     </milestone>
   </planned>
   <timeline>
-    <entry id="entry-1" date="2026-12-24" type="Security">
+    <entry id="entry-1" date="2026-12-25" type="UI">
+      <title>Request for Services Link in Workspace Sidebar</title>
+      <summary>Replaced the sidebar roadmap shortcut with a direct Request for services link to isiform.malim.my/services, while keeping Roadmap accessible from the home page footer.</summary>
+      <contributors>
+        <contributor handle="al-the" display="@al-the" url="https://github.com/al-the" />
+      </contributors>
+      <references>
+        <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
+      </references>
+    </entry>
+    <entry id="entry-2" date="2026-12-24" type="Security">
       <title>Published-Form Security Disclaimer</title>
       <summary>Added a clear footer disclaimer to published forms explaining data sharing with form owners, isiform&apos;s responsibility limits, and password safety.</summary>
       <contributors>
@@ -66,7 +76,7 @@
         <ref kind="link" label="1be5325" url="https://github.com/al-the/isiform/commit/1be5325" />
       </references>
     </entry>
-    <entry id="entry-2" date="2026-12-24" type="Infra">
+    <entry id="entry-3" date="2026-12-24" type="Infra">
       <title>Reorganized Planned Roadmap Milestones</title>
       <summary>Updated the roadmap XML milestone numbering and removed the unavailable planned language milestone.</summary>
       <contributors>
@@ -76,7 +86,7 @@
         <ref kind="link" label="5f1cbcb" url="https://github.com/al-the/isiform/commit/5f1cbcb" />
       </references>
     </entry>
-    <entry id="entry-3" date="2026-12-24" type="UI">
+    <entry id="entry-4" date="2026-12-24" type="UI">
       <title>Fanned Sample Form Cards on the Home Page</title>
       <summary>Added interactive Visual Science Quiz and Satisfaction Survey preview cards alongside Event RSVP, fanned like a card deck on desktop and auto-switching smoothly on mobile so you can open any template in one click and added TM on logo.</summary>
       <contributors>
@@ -86,7 +96,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </entry>
-    <entry id="entry-4" date="2026-12-24" type="Fix">
+    <entry id="entry-5" date="2026-12-24" type="Fix">
       <title>Direct YouTube Video Links in Video Embeds</title>
       <summary>Fixed YouTube video embeds showing Error 153 so form creators can paste any standard YouTube link directly without needing HTML embed code.</summary>
       <contributors>
@@ -97,7 +107,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </entry>
-    <entry id="entry-5" date="2026-12-24" type="Docs">
+    <entry id="entry-6" date="2026-12-24" type="Docs">
       <title>Clearer End-to-End Encryption Guide Heading</title>
       <summary>Simplified the E2EE guide heading so it is shorter and easier to scan.</summary>
       <contributors>
@@ -107,7 +117,7 @@
         <ref kind="link" label="d4623d6" url="https://github.com/al-the/isiform/commit/d4623d6" />
       </references>
     </entry>
-    <entry id="entry-6" date="2026-12-24" type="UI">
+    <entry id="entry-7" date="2026-12-24" type="UI">
       <title>Roadmap Page Brand Lockup</title>
       <summary>Added the favicon.ico × isiform header lockup on the /roadmap updates page.</summary>
       <contributors>
@@ -118,7 +128,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </entry>
-    <entry id="entry-7" date="2026-12-24" type="Feature">
+    <entry id="entry-8" date="2026-12-24" type="Feature">
       <title>Public Updates &amp; Roadmap Timeline</title>
       <summary>Added a simple /roadmap page so form owners can follow new features, fixes, upcoming ideas, and the contributors behind them.</summary>
       <contributors>
@@ -129,7 +139,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </entry>
-    <entry id="entry-8" date="2026-12-24" type="Infra">
+    <entry id="entry-9" date="2026-12-24" type="Infra">
       <title>Automated ROADMAP.md &amp; roadmap.xml Commit Enforcement</title>
       <summary>Added isomorphic parser, XML feed generator, Git pre-commit hook, PR checklist, and GitHub Actions CI gate requiring ROADMAP.md updates on main.</summary>
       <contributors>
@@ -140,7 +150,7 @@
         <ref kind="branch" label="main" url="https://github.com/al-the/isiform/commits/main" />
       </references>
     </entry>
-    <entry id="entry-9" date="2026-12-24" type="Feature">
+    <entry id="entry-10" date="2026-12-24" type="Feature">
       <title>Rich Previews When Sharing Form Links</title>
       <summary>Sharing a published form link on WhatsApp, Telegram, Slack, X, or email now automatically displays your form&apos;s title and introduction card.</summary>
       <contributors>
@@ -153,7 +163,7 @@
         <ref kind="link" label="cf42002" url="https://github.com/al-the/isiform/commit/cf42002" />
       </references>
     </entry>
-    <entry id="entry-10" date="2026-12-24" type="Infra">
+    <entry id="entry-11" date="2026-12-24" type="Infra">
       <title>Backend Origin Secret &amp; Platform User Counter</title>
       <summary>Required API_ORIGIN environment secret in the edge Worker proxy and added totalUsers aggregation in _meta/stats.</summary>
       <contributors>
@@ -164,7 +174,7 @@
         <ref kind="link" label="979360a" url="https://github.com/al-the/isiform/commit/979360a" />
       </references>
     </entry>
-    <entry id="entry-11" date="2026-12-24" type="Feature">
+    <entry id="entry-12" date="2026-12-24" type="Feature">
       <title>Automatic Email Receipts &amp; Private Quiz Answers</title>
       <summary>Respondents who enter their email address now automatically receive a clean copy of their submitted answers, and quiz answer keys stay hidden from respondents by default.</summary>
       <contributors>
@@ -174,7 +184,7 @@
         <ref kind="link" label="b318de6" url="https://github.com/al-the/isiform/commit/b318de6" />
       </references>
     </entry>
-    <entry id="entry-12" date="2026-12-24" type="Feature">
+    <entry id="entry-13" date="2026-12-24" type="Feature">
       <title>File Attachments Up to 10 MB</title>
       <summary>Respondents can now upload documents, PDFs, and images up to 10 MB directly in your forms, with private one-click downloads for the form owner in the Responses tab.</summary>
       <contributors>
@@ -186,7 +196,7 @@
         <ref kind="link" label="298ff87" url="https://github.com/al-the/isiform/commit/298ff87" />
       </references>
     </entry>
-    <entry id="entry-13" date="2026-12-24" type="Fix">
+    <entry id="entry-14" date="2026-12-24" type="Fix">
       <title>Smoother Signatures on Phones &amp; Tablets</title>
       <summary>Fixed doubled lines when signing with a finger on touch screens and made handwritten signatures sharp and clear on mobile displays.</summary>
       <contributors>
@@ -196,7 +206,7 @@
         <ref kind="link" label="5cd7f54" url="https://github.com/al-the/isiform/commit/5cd7f54" />
       </references>
     </entry>
-    <entry id="entry-14" date="2026-12-23" type="UI">
+    <entry id="entry-15" date="2026-12-23" type="UI">
       <title>Streamlined Block Menu Without Unused Payment Block</title>
       <summary>Simplified the / block menu so form creators only see ready-to-use free form blocks.</summary>
       <contributors>
@@ -206,7 +216,7 @@
         <ref kind="link" label="6b9479d" url="https://github.com/al-the/isiform/commit/6b9479d" />
       </references>
     </entry>
-    <entry id="entry-15" date="2026-12-23" type="Infra">
+    <entry id="entry-16" date="2026-12-23" type="Infra">
       <title>Search Indexing, Sitemap &amp; Asset Caching</title>
       <summary>Added robots.txt, sitemap.xml, canonical isiform.dev redirect, and immutable asset cache headers.</summary>
       <contributors>
@@ -218,7 +228,7 @@
         <ref kind="link" label="8820e65" url="https://github.com/al-the/isiform/commit/8820e65" />
       </references>
     </entry>
-    <entry id="entry-16" date="2026-12-23" type="Feature">
+    <entry id="entry-17" date="2026-12-23" type="Feature">
       <title>Draft &amp; Edit Forms with AI Assistants</title>
       <summary>Connect ChatGPT, Gemini, or Claude from your form Settings to draft questions, update options, and publish forms from a simple conversation.</summary>
       <contributors>
@@ -230,7 +240,7 @@
         <ref kind="link" label="2f50343" url="https://github.com/al-the/isiform/commit/2f50343" />
       </references>
     </entry>
-    <entry id="entry-17" date="2026-12-23" type="UI">
+    <entry id="entry-18" date="2026-12-23" type="UI">
       <title>Cleaner Slash Menu, Draft Tab &amp; Feedback Link</title>
       <summary>Renamed the Build tab to Draft, polished the / block menu on small screens, added the custom favicon, and linked Feedback in the footer.</summary>
       <contributors>
@@ -243,7 +253,7 @@
         <ref kind="link" label="967354f" url="https://github.com/al-the/isiform/commit/967354f" />
       </references>
     </entry>
-    <entry id="entry-18" date="2026-12-23" type="Docs">
+    <entry id="entry-19" date="2026-12-23" type="Docs">
       <title>Everyday Guide to Private Encrypted Forms</title>
       <summary>Rewrote the End-to-End Encryption guide in plain, teacher-friendly language so anyone can safely collect confidential responses.</summary>
       <contributors>
@@ -253,7 +263,7 @@
         <ref kind="link" label="7892b46" url="https://github.com/al-the/isiform/commit/7892b46" />
       </references>
     </entry>
-    <entry id="entry-19" date="2026-12-23" type="Feature">
+    <entry id="entry-20" date="2026-12-23" type="Feature">
       <title>Start Immediately with a Blank Form</title>
       <summary>Opening the editor now starts you on a clean blank page instead of a pre-filled sample form, while templates remain one click away.</summary>
       <contributors>
@@ -263,7 +273,7 @@
         <ref kind="link" label="a46c9a3" url="https://github.com/al-the/isiform/commit/a46c9a3" />
       </references>
     </entry>
-    <entry id="entry-20" date="2026-12-23" type="Infra">
+    <entry id="entry-21" date="2026-12-23" type="Infra">
       <title>Cloudflare Edge Hosting &amp; Open-Source Governance</title>
       <summary>Configured isiform.dev Cloudflare Workers hosting, MIT open-source release files, and background published-form stats counters.</summary>
       <contributors>
@@ -276,7 +286,7 @@
         <ref kind="link" label="18e37e2" url="https://github.com/al-the/isiform/commit/18e37e2" />
       </references>
     </entry>
-    <entry id="entry-21" date="2026-12-23" type="Security">
+    <entry id="entry-22" date="2026-12-23" type="Security">
       <title>Stronger Form Privacy &amp; Protection</title>
       <summary>Upgraded end-to-end encryption and spam protections to keep your forms and respondent answers safe by default.</summary>
       <contributors>
@@ -286,7 +296,7 @@
         <ref kind="link" label="99feadf" url="https://github.com/al-the/isiform/commit/99feadf" />
       </references>
     </entry>
-    <entry id="entry-22" date="2026-12-23" type="Feature">
+    <entry id="entry-23" date="2026-12-23" type="Feature">
       <title>isiform 1.0 Launch</title>
       <summary>Launched isiform as a free, open-source form builder where creating a form feels as calm and simple as writing a document—complete with branching questions, repeatable tables, quizzes, user guide, and status receipts.</summary>
       <contributors>

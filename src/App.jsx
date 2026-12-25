@@ -29,7 +29,7 @@ import {
   Save,
   ArrowRight,
   CheckCircle2,
-  Milestone,
+  Briefcase,
 } from 'lucide-react';
 import {
   auth,
@@ -1088,20 +1088,17 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
               </button>
 
               <a
-                href="/roadmap"
+                href="https://isiform.malim.my/services"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="drawer-form-item"
                 style={{ textDecoration: 'none' }}
-                onClick={(e) => {
-                  if (onOpenRoadmap && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    setDrawerOpen(false);
-                    onOpenRoadmap();
-                  }
-                }}
+                onClick={() => setDrawerOpen(false)}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Milestone size={15} /> Roadmap &amp; timeline
+                  <Briefcase size={15} /> Request for services
                 </span>
+                <ExternalLink size={13} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
               </a>
 
               {user ? (
