@@ -15,7 +15,7 @@ import {
   Bell,
   BellOff,
 } from 'lucide-react';
-import { createShortId } from '../../shared/engine.js';
+import { createShortId, buildFormEmbedSnippet } from '../../shared/engine.js';
 import {
   generateFormKeypair,
   decryptSubmissionPayload,
@@ -66,14 +66,6 @@ function sanitizeCsvCell(raw) {
   const str = String(raw ?? '');
   const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   return `"${safe.replace(/"/g, '""')}"`;
-}
-
-function escapeHtmlAttr(raw) {
-  return String(raw ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 export function SubmissionsPanel({
@@ -783,10 +775,15 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
   const [prefillQid, setPrefillQid] = useState(questions[0]?.id || '');
   const [prefillVal, setPrefillVal] = useState('');
   const [prefillLock, setPrefillLock] = useState(true);
+  const [transparentEmbed, setTransparentEmbed] = useState(false);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const shareUrl = `${origin}/r/${form.id}`;
-  const embedSnippet = `<iframe src="${shareUrl}" width="100%" height="640" frameborder="0" title="${escapeHtmlAttr(form.title)}"></iframe>`;
+  const embedSnippet = buildFormEmbedSnippet({
+    shareUrl,
+    title: form.title,
+    transparent: transparentEmbed,
+  });
 
   const prefilledUrl = (() => {
     if (!prefillQid || !prefillVal.trim()) return shareUrl;
@@ -905,7 +902,34 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
       </div>
 
       <div className="clean-section">
-        <h2 className="section-heading">Embed iframe</h2>
+        <div>
+          <h2 className="section-heading" style={{ marginBottom: 4 }}>
+            Embed iframe
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
+            Choose the standard porcelain sheet or a transparent background that blends into your site while keeping the{' '}
+            <strong>Made with isiform</strong> trademark.
+          </p>
+        </div>
+
+        <div className="embed-toggle-row">
+          <label className="zen-switch-label">
+            <input
+              type="checkbox"
+              role="switch"
+              className="zen-switch-input"
+              checked={transparentEmbed}
+              onChange={(e) => setTransparentEmbed(e.target.checked)}
+            />
+            <span className="zen-switch-text">Transparent background</span>
+          </label>
+          <span className="inline-status" style={{ color: 'var(--fg-muted)' }}>
+            {transparentEmbed
+              ? 'Transparent background · keeps trademark'
+              : 'Standard background (current) · keeps trademark'}
+          </span>
+        </div>
+
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="text"
@@ -921,7 +945,7 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
             onClick={() => copy('embed', embedSnippet)}
           >
             {copied === 'embed' ? <Check size={14} /> : <Copy size={14} />}
-            Copy code
+            {copied === 'embed' ? 'Copied' : 'Copy code'}
           </button>
         </div>
       </div>

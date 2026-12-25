@@ -754,6 +754,70 @@ export function injectFormMetaIntoHtml(html, meta) {
   return `${metaBlock}\n${out}`;
 }
 
+function escapeHtmlEmbedAttr(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function isTransparentEmbedParams(input) {
+  if (!input) return false;
+  let transparentVal = '';
+  let bgVal = '';
+
+  if (typeof input === 'string') {
+    const sp = new URLSearchParams(input.startsWith('?') ? input.slice(1) : input);
+    transparentVal = sp.get('transparent') || '';
+    bgVal = sp.get('bg') || '';
+  } else if (typeof URLSearchParams !== 'undefined' && input instanceof URLSearchParams) {
+    transparentVal = input.get('transparent') || '';
+    bgVal = input.get('bg') || '';
+  } else if (typeof input === 'object') {
+    transparentVal = input.transparent != null ? String(input.transparent) : '';
+    bgVal = input.bg != null ? String(input.bg) : '';
+  }
+
+  const normTransparent = transparentVal.trim().toLowerCase();
+  if (normTransparent === '1' || normTransparent === 'true' || normTransparent === 'yes') {
+    return true;
+  }
+  const normBg = bgVal.trim().toLowerCase();
+  if (normBg === 'transparent') {
+    return true;
+  }
+  return false;
+}
+
+export function buildFormEmbedUrl(shareUrl, { transparent = false } = {}) {
+  const base = String(shareUrl || '').trim();
+  if (!base || !transparent) return base;
+  const [withoutHash, hashPart] = base.split('#');
+  const [pathPart, existingQuery = ''] = withoutHash.split('?');
+  const sp = new URLSearchParams(existingQuery);
+  sp.set('transparent', '1');
+  const qs = sp.toString();
+  const rebuilt = qs ? `${pathPart}?${qs}` : pathPart;
+  return hashPart !== undefined ? `${rebuilt}#${hashPart}` : rebuilt;
+}
+
+export function buildFormEmbedSnippet({
+  shareUrl,
+  title = '',
+  transparent = false,
+  height = 640,
+} = {}) {
+  const embedSrc = buildFormEmbedUrl(shareUrl, { transparent });
+  const safeHeight = Number.isFinite(Number(height)) && Number(height) > 0 ? Math.round(Number(height)) : 640;
+  const escapedSrc = escapeHtmlEmbedAttr(embedSrc);
+  const escapedTitle = escapeHtmlEmbedAttr(title);
+  if (transparent) {
+    return `<iframe src="${escapedSrc}" width="100%" height="${safeHeight}" frameborder="0" allowtransparency="true" style="background: transparent;" title="${escapedTitle}"></iframe>`;
+  }
+  return `<iframe src="${escapedSrc}" width="100%" height="${safeHeight}" frameborder="0" title="${escapedTitle}"></iframe>`;
+}
+
 export function cloneBlocksForDuplicate(rawBlocks, copyTitle) {
   const normalized = normalizeBlockStream(rawBlocks);
   const idMap = new Map();

@@ -16,6 +16,9 @@ import {
   cloneBlocksForDuplicate,
   buildFormShareMeta,
   injectFormMetaIntoHtml,
+  isTransparentEmbedParams,
+  buildFormEmbedUrl,
+  buildFormEmbedSnippet,
 } from './engine.js';
 import { createStarterShowcaseTemplate } from './templates.js';
 
@@ -373,5 +376,50 @@ test('cloneBlocksForDuplicate creates independent blocks with fresh UUIDs, remap
   assert.equal(deriveRuntimeState(cloned, { [clonedTriggerGroup]: 'No' }).unitVisibility.get(clonedFollowUpGroup), false);
   assert.equal(deriveRuntimeState(cloned, { [clonedTriggerGroup]: 'Yes' }).unitVisibility.get(clonedFollowUpGroup), true);
 });
+
+test('Embed sharing: standard vs transparent background URL, iframe snippet, and query param detection', () => {
+  assert.equal(isTransparentEmbedParams(''), false);
+  assert.equal(isTransparentEmbedParams('?transparent=0'), false);
+  assert.equal(isTransparentEmbedParams({ transparent: 'false' }), false);
+  assert.equal(isTransparentEmbedParams('?transparent=1'), true);
+  assert.equal(isTransparentEmbedParams('transparent=true&utm_source=web'), true);
+  assert.equal(isTransparentEmbedParams(new URLSearchParams('bg=transparent')), true);
+  assert.equal(isTransparentEmbedParams({ transparent: '1' }), true);
+  assert.equal(isTransparentEmbedParams({ bg: 'transparent' }), true);
+
+  assert.equal(
+    buildFormEmbedUrl('https://isiform.dev/r/abc123', { transparent: false }),
+    'https://isiform.dev/r/abc123'
+  );
+  assert.equal(
+    buildFormEmbedUrl('https://isiform.dev/r/abc123', { transparent: true }),
+    'https://isiform.dev/r/abc123?transparent=1'
+  );
+  assert.equal(
+    buildFormEmbedUrl('https://isiform.dev/r/abc123?prefill_q1=Hi', { transparent: true }),
+    'https://isiform.dev/r/abc123?prefill_q1=Hi&transparent=1'
+  );
+
+  const standardSnippet = buildFormEmbedSnippet({
+    shareUrl: 'https://isiform.dev/r/abc123',
+    title: 'Feedback "2026" & RSVP',
+    transparent: false,
+  });
+  assert.equal(
+    standardSnippet,
+    '<iframe src="https://isiform.dev/r/abc123" width="100%" height="640" frameborder="0" title="Feedback &quot;2026&quot; &amp; RSVP"></iframe>'
+  );
+
+  const transparentSnippet = buildFormEmbedSnippet({
+    shareUrl: 'https://isiform.dev/r/abc123',
+    title: 'Feedback "2026" & RSVP',
+    transparent: true,
+  });
+  assert.equal(
+    transparentSnippet,
+    '<iframe src="https://isiform.dev/r/abc123?transparent=1" width="100%" height="640" frameborder="0" allowtransparency="true" style="background: transparent;" title="Feedback &quot;2026&quot; &amp; RSVP"></iframe>'
+  );
+});
+
 
 

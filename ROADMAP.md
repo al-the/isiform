@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-25 | Feature | **Transparent Background Option for Embedded Forms** — Added a simple toggle in the Share tab so you can embed forms with either a transparent background that blends into your website or the classic porcelain card, while keeping the Made with isiform trademark. | @al-the, @antigravity | main |
 | 2026-12-25 | Docs | **Terms of Use, Fair Usage & Malaysian Compliance Policy** — Added `TERMS.md` (linked from `README.md`) outlining fair shared-resource use, Malaysian legal compliance (including PDPA 2010 and the 2024 Amendment), open-source and encrypted-key disclaimers, responsible vulnerability reporting, and how **isiform Services** supports respondent outreach and ecosystem sustainability. | @al-the | main |
 | 2026-12-25 | Fix | **Header Navigation Flow Fix** — Placed the Share tab directly after Responses in the center navigation flow, keeping all form view tabs together while reserving the right header zone for Save and Publish actions. | @al-the | main |
 | 2026-12-25 | Feature | **Live Browser Response Notifications** — Form creators can now turn on instant browser notifications to get alerted the moment a new respondent submission arrives, with one-click navigation directly to the response in your workspace. | @al-the | main |

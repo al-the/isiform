@@ -40,6 +40,7 @@ import {
   extractFormTitle,
   extractFormDescription,
   buildFormShareMeta,
+  isTransparentEmbedParams,
   normalizeBlockStream,
   cloneBlocksForDuplicate,
   reconcileQuestions,
@@ -202,6 +203,23 @@ function PublicRespondentRoute({ formId }) {
     return out;
   }, []);
 
+  const isTransparentEmbed = useMemo(() => isTransparentEmbedParams(queryParams), [queryParams]);
+  const openLinksInNewTab = useMemo(
+    () => isEmbeddedIframe() || isTransparentEmbed,
+    [isTransparentEmbed]
+  );
+  const zenShellClassName = isTransparentEmbed ? 'zen-shell is-transparent-embed' : 'zen-shell';
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    document.documentElement.classList.toggle('is-transparent-embed', isTransparentEmbed);
+    document.body?.classList.toggle('is-transparent-embed', isTransparentEmbed);
+    return () => {
+      document.documentElement.classList.remove('is-transparent-embed');
+      document.body?.classList.remove('is-transparent-embed');
+    };
+  }, [isTransparentEmbed]);
+
   useEffect(() => {
     setRobotsMeta('noindex, follow');
     let active = true;
@@ -260,7 +278,7 @@ function PublicRespondentRoute({ formId }) {
 
   if (loading) {
     return (
-      <div className="zen-shell">
+      <div className={zenShellClassName}>
         <main className="zen-main porcelain-stage">
           <div className="doc-page">
             <p style={{ color: 'var(--fg-muted)', margin: 0 }}>Loading form...</p>
@@ -272,19 +290,30 @@ function PublicRespondentRoute({ formId }) {
 
   if (errorMsg || !publicForm) {
     return (
-      <div className="zen-shell">
+      <div className={zenShellClassName}>
         <main className="zen-main porcelain-stage">
           <div className="doc-page">
             <h1 className="page-heading" style={{ marginBottom: 10 }}>
               Form not found
             </h1>
             <p style={{ color: 'var(--fg-secondary)', margin: '0 0 24px' }}>{errorMsg}</p>
-            <a href="/" className="btn btn-outline">
+            <a
+              href="/"
+              className="btn btn-outline"
+              target={openLinksInNewTab ? '_blank' : undefined}
+              rel={openLinksInNewTab ? 'noopener noreferrer' : undefined}
+            >
               Create a form with isiform
             </a>
           </div>
           <footer className="published-trademark">
-            <a href="/" className="published-trademark-link" aria-label="Powered by isiform">
+            <a
+              href="/"
+              className="published-trademark-link"
+              target={openLinksInNewTab ? '_blank' : undefined}
+              rel={openLinksInNewTab ? 'noopener noreferrer' : undefined}
+              aria-label="Powered by isiform"
+            >
               <span>Made with</span>
               <span className="brand-schoolbell published-trademark-logo">isiform</span>
             </a>
@@ -296,7 +325,7 @@ function PublicRespondentRoute({ formId }) {
 
   if (publicForm.isClosed) {
     return (
-      <div className="zen-shell">
+      <div className={zenShellClassName}>
         <main className="zen-main porcelain-stage">
           <div className="doc-page">
             <h1 className="page-heading" style={{ marginBottom: 10 }}>
@@ -307,7 +336,13 @@ function PublicRespondentRoute({ formId }) {
             </p>
           </div>
           <footer className="published-trademark">
-            <a href="/" className="published-trademark-link" aria-label="Powered by isiform">
+            <a
+              href="/"
+              className="published-trademark-link"
+              target={openLinksInNewTab ? '_blank' : undefined}
+              rel={openLinksInNewTab ? 'noopener noreferrer' : undefined}
+              aria-label="Powered by isiform"
+            >
               <span>Made with</span>
               <span className="brand-schoolbell published-trademark-logo">isiform</span>
             </a>
@@ -318,7 +353,7 @@ function PublicRespondentRoute({ formId }) {
   }
 
   return (
-    <div className="zen-shell">
+    <div className={zenShellClassName}>
       <main className="zen-main">
         <RespondentRuntime
           formId={publicForm.id}
@@ -327,6 +362,7 @@ function PublicRespondentRoute({ formId }) {
           questions={publicForm.questions || []}
           settings={publicForm.settings}
           isPreviewMode={false}
+          isTransparentEmbed={isTransparentEmbed}
           initialQueryParams={queryParams}
           onSubmitLiveResponse={handleSubmitLiveResponse}
         />

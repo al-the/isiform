@@ -24,8 +24,10 @@ import {
   reconcileQuestions,
   COUNTRIES,
   parseEmbedMedia,
+  isTransparentEmbedParams,
 } from '../../shared/engine.js';
 import { sanitizeHyperlinkUrl } from '../../shared/richText.js';
+import { isEmbeddedIframe } from '../firebase.js';
 import {
   encryptSubmissionPayload,
   encryptFileBuffer,
@@ -267,6 +269,7 @@ export default function RespondentRuntime({
   questions = [],
   settings = {},
   isPreviewMode = false,
+  isTransparentEmbed = false,
   initialQueryParams = {},
   onSubmitLiveResponse,
 }) {
@@ -295,6 +298,15 @@ export default function RespondentRuntime({
     for (const [k, v] of sp.entries()) out[k] = v;
     return out;
   }, [isPreviewMode, initialQueryParams, simulatedQueryStr]);
+
+  const transparentMode = useMemo(
+    () => Boolean(isTransparentEmbed || isTransparentEmbedParams(effectiveQueryParams)),
+    [isTransparentEmbed, effectiveQueryParams]
+  );
+  const openLinksInNewTab = useMemo(
+    () => Boolean(isPreviewMode || transparentMode || isEmbeddedIframe()),
+    [isPreviewMode, transparentMode]
+  );
 
   const resolvedQuestions = useMemo(
     () => (questions.length > 0 ? questions : reconcileQuestions(blocks)),
@@ -1454,7 +1466,10 @@ export default function RespondentRuntime({
     const tyPage =
       runtime.thankYouPages[completedState.thankYouIndex] || runtime.thankYouPages[0];
     return (
-      <div className="porcelain-stage" style={accentStyle}>
+      <div
+        className={`porcelain-stage${transparentMode ? ' is-transparent-embed' : ''}`}
+        style={accentStyle}
+      >
         <div className="doc-page">
           {tyPage && tyPage.rows.length > 0 ? (
             <div className="runtime-rows">
@@ -1522,6 +1537,8 @@ export default function RespondentRuntime({
                   <a
                     href={`/track/${completedState.submissionId}`}
                     className="btn btn-outline btn-xs"
+                    target={openLinksInNewTab ? '_blank' : undefined}
+                    rel={openLinksInNewTab ? 'noopener noreferrer' : undefined}
                   >
                     <ExternalLink size={13} /> Track status
                   </a>
@@ -1543,8 +1560,8 @@ export default function RespondentRuntime({
           <a
             href="/"
             className="published-trademark-link"
-            target={isPreviewMode ? '_blank' : undefined}
-            rel={isPreviewMode ? 'noopener noreferrer' : undefined}
+            target={openLinksInNewTab ? '_blank' : undefined}
+            rel={openLinksInNewTab ? 'noopener noreferrer' : undefined}
             aria-label="Powered by isiform"
           >
             <span>Made with</span>
@@ -1571,7 +1588,7 @@ export default function RespondentRuntime({
     : activePage?.buttonLabel || 'Next';
 
   return (
-    <div style={accentStyle}>
+    <div className={transparentMode ? 'is-transparent-embed' : undefined} style={accentStyle}>
       {pages.length > 1 && !isPreviewMode && (
         <div className="top-progress-line">
           <div
@@ -1738,8 +1755,8 @@ export default function RespondentRuntime({
           <a
             href="/"
             className="published-trademark-link"
-            target={isPreviewMode ? '_blank' : undefined}
-            rel={isPreviewMode ? 'noopener noreferrer' : undefined}
+            target={openLinksInNewTab ? '_blank' : undefined}
+            rel={openLinksInNewTab ? 'noopener noreferrer' : undefined}
             aria-label="Powered by isiform"
           >
             <span>Made with</span>

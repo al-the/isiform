@@ -4032,6 +4032,207 @@ body.isiform-reordering * {
 }
 
 /* =========================================================================
+   Accessible Switch Toggle & Transparent Form Embed Mode
+   ========================================================================= */
+.embed-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.zen-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.zen-switch-text {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.zen-switch-input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  inline-size: 38px;
+  block-size: 22px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  border: 1.5px solid #64748b;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.zen-switch-input::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .zen-switch-input {
+    transition:
+      background var(--dur-fast) var(--ease-zen),
+      border-color var(--dur-fast) var(--ease-zen),
+      box-shadow var(--dur-med) var(--ease-zen);
+  }
+
+  .zen-switch-input::before {
+    transition: transform var(--dur-fast) var(--ease-zen);
+  }
+}
+
+.zen-switch-input:checked {
+  background: var(--fg);
+  border-color: var(--fg);
+  box-shadow: var(--shadow-prism-cta);
+}
+
+.zen-switch-input:checked::before {
+  transform: translateX(16px);
+}
+
+.zen-switch-input:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+
+.zen-switch-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  .zen-switch-input {
+    forced-color-adjust: none;
+    background: Canvas;
+    border-color: ButtonText;
+  }
+
+  .zen-switch-input::before {
+    background: ButtonText;
+  }
+
+  .zen-switch-input:checked {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .zen-switch-input:checked::before {
+    background: HighlightText;
+  }
+}
+
+html.is-transparent-embed,
+html.is-transparent-embed body {
+  background: transparent !important;
+}
+
+.zen-shell.is-transparent-embed {
+  background: transparent;
+  min-height: auto;
+}
+
+.zen-shell.is-transparent-embed::before {
+  display: none;
+}
+
+.is-transparent-embed .porcelain-stage,
+.porcelain-stage.is-transparent-embed {
+  background: transparent;
+  padding: 20px 16px 36px;
+}
+
+.is-transparent-embed .doc-page {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 12px 16px 24px;
+}
+
+.is-transparent-embed .doc-page::before {
+  display: none;
+}
+
+.is-transparent-embed .published-trademark {
+  margin-top: 16px;
+}
+
+.is-transparent-embed .doc-field-box,
+.is-transparent-embed .doc-textarea,
+.is-transparent-embed .respondent-choice,
+.is-transparent-embed .yesno-btn:not(.selected),
+.is-transparent-embed .scale-num-btn:not(.selected),
+.is-transparent-embed .multi-tag-chip:not(.selected),
+.is-transparent-embed .repeatable-table-box,
+.is-transparent-embed .signature-tab:not(.active),
+.is-transparent-embed .compact-select,
+.is-transparent-embed .compact-input {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.is-transparent-embed .doc-field-box:focus,
+.is-transparent-embed .doc-textarea:focus,
+.is-transparent-embed .compact-select:focus,
+.is-transparent-embed .compact-input:focus {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--fg);
+}
+
+.is-transparent-embed .respondent-choice.selected {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: var(--fg);
+}
+
+.is-transparent-embed .runtime-file-dropzone,
+.is-transparent-embed .uploaded-file-pill {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.is-transparent-embed .signature-canvas-wrap {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.is-transparent-embed .receipt-box {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: none;
+}
+
+.is-transparent-embed .btn-outline {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+@media (max-width: 768px) {
+  .is-transparent-embed .porcelain-stage,
+  .porcelain-stage.is-transparent-embed {
+    padding: 12px 8px 28px;
+  }
+
+  .is-transparent-embed .doc-page {
+    padding: 8px 8px 20px;
+    box-shadow: none;
+  }
+}
+
+/* =========================================================================
    Reduced Motion Compliance
    ========================================================================= */
 @media (prefers-reduced-motion: reduce) {

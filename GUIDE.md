@@ -188,8 +188,9 @@ Personalize headings, follow-up questions, and Thank You screens with live answe
 - **Suspend / Resume:** Open the workspace sidebar and click **`•••` → Suspend** on any live form to pause public access and new submissions immediately without losing your URL or responses. Click **`•••` → Resume** (or **Publish**) whenever you are ready to reopen it.
 - **Duplicate:** Open **`•••` → Duplicate** on any saved draft or published form to create a completely separate new `(Copy)` draft in the same workspace with independent block and question IDs.
 
-### Share Tab (Prefill & Field Locking)
+### Share Tab (Embeds, Prefill & Field Locking)
 - Copy your direct live URL (`/r/<formId>`) or responsive `<iframe>` embed snippet. Shared links automatically generate rich title and description preview cards on messaging and social apps.
+- **Transparent Background Embed Toggle:** Toggle **Transparent background** in the **Embed iframe** section to seamlessly blend your embedded form into your website's own background instead of the standard porcelain card, while keeping the **Made with isiform** trademark visible.
 - **Prefill & Lock Link Generator:** Pick any question, enter a prefilled value, and check **Lock field (read-only)** to generate a shareable URL like:
   ```text
   https://your-app-url/r/Ab12Cd?prefill_Xy90Zk=VIP-2026&lock_Xy90Zk=1
