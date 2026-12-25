@@ -34,9 +34,9 @@ flowchart LR
     E --> F["6. Share /r/<id> link or embed"]
 ```
 
-1. **Click `Draft now`** on the landing page. An editable starter form opens immediately—no sign-up wall.
-2. **Start from a template (optional):** Click **Templates** in the top bar (or open the left workspace drawer) to start from *Blank*, *Event RSVP*, *Visual Test Quiz*, *Customer Satisfaction Survey*, *Job Application*, *Bug Report*, *Order Request*, or *Workshop Registration*.
-3. **Edit inline:** Click any heading, paragraph, question prompt, placeholder, or option text to edit directly on the canvas.
+1. **Click `Draft now`** on the landing page. A clean blank form opens immediately—no sign-up wall.
+2. **Start from a template (optional):** Click any fanned sample card on the landing page, or open **Templates** in the top bar / left workspace sidebar to start from *Blank*, *Event RSVP*, *Visual Test Quiz*, *Customer Satisfaction Survey*, *Job Application*, *Bug Report*, *Order Request*, or *Workshop Registration*.
+3. **Edit inline:** Click any heading, paragraph, question prompt, placeholder, or option text to edit directly on the canvas. On desktop, highlight text inside any layout block to format it (**Bold**, **Italic**, **Underline**, or **Hyperlink**).
 4. **Insert new blocks:** Type `/` on any blank text line (or at the bottom composer) to open the searchable block palette, or click **`+ Insert block`** at the top of the document.
 5. **Preview live:** Switch to the **Preview** tab to interact with your form exactly as respondents will—including branching rules, calculations, validation, and simulated URL query parameters.
 6. **Publish:** Click **Publish** in the top-right corner (signing in with Google if prompted) to generate your live respondent URL (`/r/<formId>`).
@@ -49,12 +49,14 @@ flowchart LR
 
 | Area | What it does |
 | --- | --- |
-| **1 · Workspace & Mode Tabs** | Open the left drawer (`☰`) to switch between your saved forms, or move across **Build**, **Preview**, **Responses**, **Share**, **Settings**, and **Templates**. |
+| **1 · Workspace Sidebar & Mode Tabs** | Open the left drawer (`☰`) to switch between multiple Notion-style **Workspaces** (add, rename, or delete), manage forms via each row's **`•••`** menu (**Publish**, **Suspend / Resume**, **Duplicate** saved drafts or published forms, or **Delete**), browse templates, or open **Reach your respondents**. Across the top bar, move between **Draft**, **Preview**, **Responses**, **Share**, **Settings**, and **Templates**. |
 | **2 · Whisper Block Gutter** | Appears softly to the left of any hovered block: **`+`** inserts a new block below, **Trash** deletes the question group (`Alt + Click` deletes only a single block), and **`⋮⋮`** drags to reorder or opens the block Options menu. |
 | **3 · `/` Slash & `@` Mention** | Type `/` anywhere to insert from 41 block types. Type `@` inside titles, headings, or text to dynamically insert a respondent's earlier answer, a calculated variable, or `@Today`. |
 | **4 · Quick Actions Strip** | One-click access to **`+ Insert block`**, **`Add logic`** (inserts & opens a rule right before the Thank You screen), and **`Enable E2EE`**. |
 | **5 · Side-by-Side Columns** | Open any block's **`⋮⋮`** menu and pick **Side-by-side (2 columns)** to pair it horizontally with the next block. Choose **Make full width** anytime to unpair. |
 | **6 · Inline Logic Chips** | System blocks (`Conditional logic`, `Calculated fields`, `Hidden URL fields`, `Page break`) stay collapsed as neat 1-line summary chips while writing. Click any chip to expand its drawer. |
+
+> **Desktop Formatting & Undo/Redo:** On desktop browsers, use `Ctrl/Cmd + Z` and `Ctrl/Cmd + Shift + Z` (or `Ctrl + Y`) to undo or redo edits across the form. Inside **layout text blocks** (*Form title*, *Heading 1–3*, *Text*, *Label*, and standalone *Title*), select text—or press `Ctrl/Cmd + B`, `I`, `U`, or `K`—to apply **Bold**, **Italic**, **Underline**, or a clickable **Hyperlink** via the floating selection bar.
 
 > **Mobile & Touch Support:** Tap any block on a phone or tablet to reveal its touch action strip with drag handle, one-tap Move Up / Move Down buttons, Add, Options, and Delete.
 
@@ -94,13 +96,13 @@ Type `/` to browse or search all **41 block types** across five categories:
 | **Rating** | Choose **3 to 10 stars** | Interactive star picker |
 | **Ranking** | Editable ranked items | Up/down reorder controls plus one-click **Confirm order** |
 | **Date / Time** | Clean calendar / clock preview | Native date and time pickers |
-| **File upload** | Set **Accepted formats** (e.g. `.pdf,.png,.jpg`) and **Max MB** | Drag-and-drop upload zone with file size enforcement and remove button |
+| **File upload** | Set **Accepted formats** (e.g. `.pdf,.png,.jpg`) and **Max MB** (up to 10 MB) | Drag-and-drop upload zone with file size enforcement, remove button, and private owner downloads in Responses |
 | **Signature** | Editable fallback placeholder | **Draw** (mouse/touch canvas pad with Clear) **or Type** cursive signature |
 | **Payment** *(currently disabled)* | Unavailable in the `/` palette while payment integration is disabled | Legacy payment blocks display a disabled notice instead of a checkout button |
 | **Respondent country** | Editable placeholder | Dropdown of 50+ countries/regions |
 
 ### Layout & Media Embeds
-- **Typography:** `Form title`, `Heading 1`, `Heading 2`, `Heading 3`, `Text`, `Label`, `Divider`.
+- **Typography (with desktop formatting):** `Form title`, `Heading 1`, `Heading 2`, `Heading 3`, `Text`, `Label`, `Divider`. On desktop, layout text blocks support **Bold**, **Italic**, **Underline**, and validated **Hyperlinks** (`https://`, `http://`, `mailto:`, or internal paths) without altering question titles or inputs.
 - **Pagination:** `Page break` (customizable button label) and `Thank you page`.
 - **Media:**
   - **Image:** Paste an image URL (or click **Upload** for images under 450 KB), plus optional Caption and Alt text.
@@ -180,12 +182,14 @@ Personalize headings, follow-up questions, and Thank You screens with live answe
 - **Live variable monitor:** Calculated variables display live in the preview bar as you click options.
 - **Escape hatch:** If validation blocks you while testing later pages, click **`Continue anyway`** to jump ahead during preview.
 
-### Draft vs. Published Isolation
+### Draft, Publish, Suspend & Duplicate
 - **Save draft** stores your work in the cloud without changing what live respondents see.
-- **Publish** promotes your current draft to the live `/r/<formId>` endpoint. Subsequent edits remain safely in Draft until you click **Publish** again.
+- **Publish** promotes your current draft to the live `/r/<formId>` endpoint. Subsequent edits remain safely in Draft until you click **Publish** again. Published forms automatically include a subtle respondent privacy and password-safety disclaimer at the bottom of the live page.
+- **Suspend / Resume:** Open the workspace sidebar and click **`•••` → Suspend** on any live form to pause public access and new submissions immediately without losing your URL or responses. Click **`•••` → Resume** (or **Publish**) whenever you are ready to reopen it.
+- **Duplicate:** Open **`•••` → Duplicate** on any saved draft or published form to create a completely separate new `(Copy)` draft in the same workspace with independent block and question IDs.
 
 ### Share Tab (Prefill & Field Locking)
-- Copy your direct live URL (`/r/<formId>`) or responsive `<iframe>` embed snippet.
+- Copy your direct live URL (`/r/<formId>`) or responsive `<iframe>` embed snippet. Shared links automatically generate rich title and description preview cards on messaging and social apps.
 - **Prefill & Lock Link Generator:** Pick any question, enter a prefilled value, and check **Lock field (read-only)** to generate a shareable URL like:
   ```text
   https://your-app-url/r/Ab12Cd?prefill_Xy90Zk=VIP-2026&lock_Xy90Zk=1
@@ -391,6 +395,10 @@ See **[`plugins/README.md`](plugins/README.md)** for quick reference docs across
 
 | Shortcut / Action | Result |
 | --- | --- |
+| `Ctrl/Cmd + Z` *(desktop)* | Undoes recent edits across the form canvas |
+| `Ctrl/Cmd + Shift + Z` or `Ctrl + Y` *(desktop)* | Redoes undone edits |
+| `Ctrl/Cmd + B` / `I` / `U` *(desktop, layout blocks)* | Toggles **Bold**, *Italic*, or Underline on selected text |
+| `Ctrl/Cmd + K` *(desktop, layout blocks)* | Opens the hyperlink popover to add, edit, or remove a link on selected text |
 | `/` on an empty text line | Opens the searchable 41-block Slash Command Palette |
 | `@` while typing text/titles | Opens the Answer Piping (`@mention`) picker |
 | `Enter` inside a choice option | Inserts a new sibling option right below |
@@ -398,4 +406,4 @@ See **[`plugins/README.md`](plugins/README.md)** for quick reference docs across
 | `Alt + ↑` / `Alt + ↓` inside any block | Moves the block up or down |
 | `↑` / `↓` / `Home` / `End` on a `⋮⋮` handle | Reorders the block with accessible screen-reader announcements |
 | `Alt + Click` on the gutter Trash icon | Deletes only that single block instead of the entire question group |
-| `Esc` | Closes open palettes, menus, or the workspace drawer |
+| `Esc` | Closes open palettes, link popovers, menus, or the workspace drawer |

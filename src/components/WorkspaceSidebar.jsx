@@ -12,7 +12,7 @@ import {
   Check,
   Pencil,
   LayoutGrid,
-  Briefcase,
+  Users,
   ExternalLink,
   LogOut,
   LogIn,
@@ -595,7 +595,7 @@ export default function WorkspaceSidebar({
             onClick={onClose}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <Briefcase size={15} /> Request for services
+              <Users size={15} /> Reach your respondents
             </span>
             <ExternalLink size={13} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
           </a>

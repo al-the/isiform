@@ -15,17 +15,20 @@ Built and maintained by **Malim AI Labs Social Enterprise**.
 
 ## Features
 
-- **Document-First Block Editor**
+- **Document-First Block Editor & Multi-Workspace Sidebar**
   - Clean porcelain writing canvas with inline editing, multi-column side-by-side layouts, and a `/` slash command palette for 41 block types.
+  - **Desktop-only rich editing shortcuts**: Full editor Undo/Redo (`Ctrl/Cmd + Z`, `Ctrl/Cmd + Shift + Z` / `Ctrl + Y`) plus **Bold**, **Italic**, **Underline**, and validated **Hyperlinks** (`Ctrl/Cmd + B/I/U/K` and a floating selection toolbar) exclusively for layout text blocks (`FORM_TITLE`, `HEADING_1`–`HEADING_3`, `TEXT`, `LABEL`, standalone `TITLE`).
+  - **Notion-style Workspace Sidebar**: Organize forms across multiple workspaces (create, rename, delete), manage saved forms via a three-dot actions menu (**Publish**, **Suspend / Resume**, **Duplicate** saved drafts or published forms as independent copies, and **Delete**), and jump straight to **Browse templates** or **Reach your respondents**.
   - Accessible block relocation via mouse drag-and-drop, touch drag handle, mobile one-tap up/down controls, and keyboard shortcuts (`Alt + ↑/↓` or `↑/↓/Home/End` on drag handles).
   - Ready-to-use templates including Visual Test Quiz (with embedded images and automatic scoring), Customer Satisfaction Survey, Event RSVP, Contact Us, Job Application, Bug Report, Order Request, and Workshop Registration.
-- **Isomorphic Form Engine (`shared/engine.js`)**
-  - Zero-DOM 1D block stream shared identically between the React client and Express server.
+- **Isomorphic Form Engine (`shared/engine.js`, `shared/richText.js`)**
+  - Zero-DOM 1D block stream shared identically between the React client and Express server, with structured rich inline runs (`richRuns`) kept cleanly separate from plain text (`payload.text`).
   - Multi-page flows (`PAGE_BREAK`), `@` answer piping, hidden URL parameters, calculated variables, 21 conditional operators, 6 logic actions, and asymmetric field validation.
 - **Privacy & High-Trust Workflows**
   - **Optional End-to-End Encrypted Storage Mode (`src/utils/e2ee.js`)**: Browser-generated `ECDH P-256` + `HKDF/SHA-256` + `AES-256-GCM` keypairs. Respondent browsers encrypt answers locally before transmission, and only the author's downloaded secret key can decrypt responses.
+  - **Instant Suspend & Resume**: Pause public access and new submissions on any live form directly from the sidebar without losing your link or form structure, and resume anytime.
   - **Prefilled & Locked URLs**: Populate fields via `?prefill_<questionId>=value&lock_<questionId>=1` with read-only locks.
-  - **Receipts & Non-PII Status Tracking**: Every submission receives a Reference ID (`sub_...`), downloadable `.txt` receipt, and public status tracker (`/track/:submissionId`) supporting `Submitted`, `Under Review`, `Approved`, and `Action Required` states.
+  - **Receipts, Email Copies, File Uploads & Non-PII Status Tracking**: Supports respondent file attachments up to 10 MB, automatic email receipt copies when an email field is filled, Reference IDs (`sub_...`), downloadable `.txt` receipts, a live published-form privacy disclaimer, and a public status tracker (`/track/:submissionId`).
   - **Signed Webhooks**: HMAC-SHA256 signed webhook deliveries with test triggers and delivery logs.
 - **AI Form Designer & Agent Integrations (`shared/ai-plugin.js`, `plugins/`)**
   - Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, and any **MCP** or **OpenAPI 3.1** agent to design, validate, edit, publish, and inspect forms.
@@ -69,7 +72,7 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 | `npm run dev` | Start Vite development server |
 | `npm run build` | Validate `ROADMAP.md`, sync `public/roadmap.xml`, and build production frontend into `dist/` |
 | `npm start` | Start Express API & static file server |
-| `npm test` | Run unit tests for the form engine (`shared/engine.test.js`), AI plugin (`shared/ai-plugin.test.js`), and roadmap ledger (`shared/roadmap.test.js`) |
+| `npm test` | Run unit tests for the form engine (`shared/engine.test.js`), rich inline text (`shared/richText.test.js`), AI plugin (`shared/ai-plugin.test.js`), and roadmap ledger (`shared/roadmap.test.js`) |
 | `npm run sync:roadmap` | Regenerate `public/roadmap.xml` from `ROADMAP.md` |
 | `npm run check:roadmap` | Validate `ROADMAP.md` schema and verify `public/roadmap.xml` parity |
 | `npm run lint:rules` | Lint `firestore.rules` with Firebase security rules ESLint plugin |
@@ -82,8 +85,10 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 .
 ├── ROADMAP.md              # Canonical open-source roadmap & chronological contribution timeline
 ├── shared/
-│   ├── engine.js           # Isomorphic 1D block stream, logic & validation engine
-│   ├── engine.test.js      # Node.js unit tests for engine guarantees
+│   ├── engine.js           # Isomorphic 1D block stream, logic, cloning & validation engine
+│   ├── engine.test.js      # Node.js unit tests for engine & duplication guarantees
+│   ├── richText.js         # Zero-DOM inline formatting runs & hyperlink sanitizer
+│   ├── richText.test.js    # Unit tests for layout rich formatting & URL validation
 │   ├── ai-plugin.js        # AI catalog, spec compiler, OpenAPI 3.1 & MCP tool definitions
 │   ├── ai-plugin.test.js   # Unit tests for AI plugin compilation & validation
 │   ├── roadmap.js          # Isomorphic ROADMAP.md parser, schema validator & XML builder
@@ -102,7 +107,9 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 │   ├── components/
 │   │   ├── LandingPage.jsx
 │   │   ├── RoadmapPage.jsx # Dedicated /roadmap public transparency & timeline page
+│   │   ├── WorkspaceSidebar.jsx # Multi-workspace switcher & form actions drawer
 │   │   ├── BlockStreamEditor.jsx
+│   │   ├── RichTextBlock.jsx # Desktop rich formatting & hyperlinking for layout blocks
 │   │   ├── LogicBlockEditor.jsx
 │   │   ├── RespondentRuntime.jsx
 │   │   ├── AiPluginPanel.jsx
