@@ -1570,6 +1570,19 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         </nav>
 
         <div className="topbar-zone-right">
+          {workingForm.status === 'PUBLISHED' && isPersistedInList && (
+            <a
+              href={`/r/${workingForm.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="icon-btn desktop-only"
+              title="Open live form"
+              aria-label="Open live form"
+            >
+              <ExternalLink size={16} />
+            </a>
+          )}
+
           <button
             type="button"
             id="btn-save-draft"
@@ -1589,19 +1602,6 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
           >
             {busyAction === 'publish' ? 'Publishing...' : 'Publish'}
           </button>
-
-          {workingForm.status === 'PUBLISHED' && isPersistedInList && (
-            <a
-              href={`/r/${workingForm.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="icon-btn desktop-only"
-              title="Open live form"
-              aria-label="Open live form"
-            >
-              <ExternalLink size={16} />
-            </a>
-          )}
         </div>
       </header>
 

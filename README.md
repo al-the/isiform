@@ -140,6 +140,8 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and ou
 
 If you discover a security vulnerability—especially related to end-to-end encryption, authentication, or Firestore rules—please follow [SECURITY.md](SECURITY.md).
 
+By using **isiform**, you agree to our **[Terms of Use, Fair Usage Policy & Compliance Policy (`TERMS.md`)](TERMS.md)** (maintained in Malaysia by **Malim AI Labs Social Enterprise**).
+
 ---
 
 ## License

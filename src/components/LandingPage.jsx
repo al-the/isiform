@@ -406,7 +406,7 @@ export default function LandingPage({ onStartDraft, onSelectTemplate, onOpenRoad
           </a>
         </nav>
         <p className="landing-copyright">
-          All right reserved Malim AI Labs Social Enterprise
+          © 2026 Malim AI Labs Social Enterprise. All rights reserved.
         </p>
       </footer>
 

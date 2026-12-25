@@ -1553,8 +1553,8 @@ export default function RespondentRuntime({
           {!isPreviewMode && (
             <p className="published-disclaimer">
               This content is created by the owner of the form. The data you submit will be sent to
-              the form owner. Isiform is not responsible for the privacy or security practices of
-              its customers, including those of this form owner. Never give out your password in
+              the form owner. isiform is not responsible for the privacy or security practices of
+              its customers, including those of this form owner. Never submit passwords through
               this form.
             </p>
           )}
@@ -1748,8 +1748,8 @@ export default function RespondentRuntime({
           {!isPreviewMode && (
             <p className="published-disclaimer">
               This content is created by the owner of the form. The data you submit will be sent to
-              the form owner. Isiform is not responsible for the privacy or security practices of
-              its customers, including those of this form owner. Never give out your password in
+              the form owner. isiform is not responsible for the privacy or security practices of
+              its customers, including those of this form owner. Never submit passwords through
               this form.
             </p>
           )}
