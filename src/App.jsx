@@ -303,7 +303,7 @@ function PublicRespondentRoute({ formId }) {
               {publicForm.title}
             </h1>
             <p style={{ color: 'var(--fg-secondary)', margin: 0 }}>
-              {publicForm.closedMessage || 'This form is closed to new responses.'}
+              {publicForm.closedMessage || 'This form is currently suspended and not accepting responses.'}
             </p>
           </div>
           <footer className="published-trademark">
@@ -834,6 +834,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         title: result.title,
         status: 'PUBLISHED',
         hasDraftBlocks: false,
+        isClosed: false,
         blocks: normalized,
         publishedBlocks: normalized,
         questions: result.questions || reconciled,
@@ -1083,26 +1084,33 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   const handleTogglePublishForm = async (formDoc) => {
     try {
-      const signedInUser = await ensureSignedInUser();
+      const signedInUser = auth.currentUser || (await ensureSignedInUser());
       if (!signedInUser) return;
-      const idToken = await signedInUser.getIdToken();
 
       if (formDoc.status === 'PUBLISHED') {
-        const resp = await fetch(`/api/forms/${encodeURIComponent(formDoc.id)}/unpublish`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${idToken}` },
-        });
-        const result = await resp.json();
-        if (!resp.ok) throw new Error(result?.error || 'Unpublish failed.');
+        const nextSuspended = !Boolean(formDoc.isClosed);
+        const now = new Date().toISOString();
+        try {
+          await updateDoc(doc(db, 'forms', formDoc.id), {
+            isClosed: nextSuspended,
+            updatedAt: now,
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `forms/${formDoc.id}`);
+        }
+        setCloudForms((prev) =>
+          prev.map((f) =>
+            f.id === formDoc.id ? { ...f, isClosed: nextSuspended, updatedAt: now } : f
+          )
+        );
         if (workingForm.id === formDoc.id) {
           setWorkingForm((prev) => ({
             ...prev,
-            status: 'DRAFT',
-            hasDraftBlocks: true,
-            updatedAt: result.updatedAt || new Date().toISOString(),
+            isClosed: nextSuspended,
+            updatedAt: now,
           }));
         }
-        showToast('Unpublished');
+        showToast(nextSuspended ? 'Form suspended' : 'Form live again');
         return;
       }
 
@@ -1111,6 +1119,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         return;
       }
 
+      const idToken = await signedInUser.getIdToken();
       const blocks = normalizeBlockStream(parseSafe(formDoc.draftBlocksJson, []));
       const resp = await fetch(`/api/forms/${encodeURIComponent(formDoc.id)}/publish`, {
         method: 'POST',
@@ -1120,7 +1129,8 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         },
         body: JSON.stringify({ blocks }),
       });
-      const result = await resp.json();
+      const rawBody = await resp.text();
+      const result = parseSafe(rawBody, {});
       if (!resp.ok) throw new Error(result?.error || 'Publish failed.');
 
       if (workingForm.id === formDoc.id) {
@@ -1129,6 +1139,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
           title: result.title || prev.title,
           status: 'PUBLISHED',
           hasDraftBlocks: false,
+          isClosed: false,
           blocks,
           publishedBlocks: blocks,
           questions: result.questions || prev.questions,
@@ -1139,7 +1150,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       }
       showToast('Published');
     } catch (err) {
-      showToast(err?.message || 'Unable to update publish status.');
+      showToast(err?.message || 'Unable to update form status.');
     }
   };
 
@@ -1296,7 +1307,14 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   const isPersistedInList = cloudForms.some((f) => f.id === workingForm.id);
 
-  const isPublishedSynced = workingForm.status === 'PUBLISHED' && !workingForm.hasDraftBlocks;
+  const isPublishedSuspended = workingForm.status === 'PUBLISHED' && Boolean(workingForm.isClosed);
+  const isPublishedSynced =
+    workingForm.status === 'PUBLISHED' && !workingForm.hasDraftBlocks && !workingForm.isClosed;
+  const workingStatusLabel = isPublishedSuspended
+    ? 'Suspended'
+    : isPublishedSynced
+    ? 'Published'
+    : 'Draft';
   const isMoreTabActive = activeTab === 'settings' || activeTab === 'templates';
 
   if (showLanding) {
@@ -1510,7 +1528,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         {activeTab === 'editor' && (
           <BlockStreamEditor
             blocks={workingForm.blocks}
-            formStatusLabel={isPublishedSynced ? 'Published' : 'Draft'}
+            formStatusLabel={workingStatusLabel}
             isPublishedLive={isPublishedSynced}
             e2eeEnabled={Boolean(workingForm.settings?.e2eeEnabled)}
             onChangeBlocks={handleBlocksChange}
@@ -1679,7 +1697,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             >
               <span>{workingForm.title || 'Untitled form'}</span>
               <span className={isPublishedSynced ? 'meta-status-live' : 'meta-status-draft'}>
-                {isPublishedSynced ? 'Published' : 'Draft'}
+                {workingStatusLabel}
               </span>
             </div>
 

@@ -579,6 +579,7 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
       title,
       status: 'PUBLISHED',
       hasDraftBlocks: false,
+      isClosed: false,
       draftBlocksJson: serializedBlocks,
       publishedBlocksJson: serializedBlocks,
       questionsJson: serializedQuestions,
@@ -611,8 +612,8 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
   }
 });
 
-// Author route: unpublish a live form back to DRAFT status
-app.post('/api/forms/:formId/unpublish', requireAuth, async (req, res) => {
+// Author route: suspend or resume a published form (sets isClosed)
+async function handleSuspendFormRoute(req, res) {
   try {
     const { formId } = req.params;
     if (!/^[a-zA-Z0-9_-]{1,40}$/.test(formId)) {
@@ -627,25 +628,28 @@ app.post('/api/forms/:formId/unpublish', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Forbidden: you do not own this form.' });
     }
 
+    const suspended = req.body?.suspended !== undefined ? Boolean(req.body.suspended) : true;
     const now = new Date().toISOString();
     await formRef.update({
-      status: 'DRAFT',
-      hasDraftBlocks: true,
+      isClosed: suspended,
       updatedAt: now,
     });
     publicStatsCache.expiresAt = 0;
 
     return res.json({
       id: formId,
-      status: 'DRAFT',
-      hasDraftBlocks: true,
+      status: formData.status,
+      isClosed: suspended,
       updatedAt: now,
     });
   } catch (err) {
-    console.error('Unpublish error:', err);
-    return res.status(500).json({ error: 'Failed to unpublish form.' });
+    console.error('Suspend error:', err);
+    return res.status(500).json({ error: 'Failed to update form suspension status.' });
   }
-});
+}
+
+app.post('/api/forms/:formId/suspend', requireAuth, handleSuspendFormRoute);
+app.post('/api/forms/:formId/unpublish', requireAuth, handleSuspendFormRoute);
 
 // Author route: Submission Workflow Status Tracker update
 const ALLOWED_WORKFLOW_STATUSES = new Set([
@@ -860,7 +864,7 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
 
     let closedReason = null;
     if (form.isClosed) {
-      closedReason = settings.closeMessage || 'This form is currently closed to new responses.';
+      closedReason = settings.closeMessage || 'This form is currently suspended and not accepting responses.';
     } else if (settings.closeDate && new Date(settings.closeDate).getTime() < Date.now()) {
       closedReason = settings.closeMessage || 'The closing date for this form has passed.';
     } else if (

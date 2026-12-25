@@ -5,7 +5,8 @@ import {
   MoreHorizontal,
   Copy,
   Globe,
-  EyeOff,
+  PauseCircle,
+  PlayCircle,
   Trash2,
   ChevronsUpDown,
   Check,
@@ -463,6 +464,8 @@ export default function WorkspaceSidebar({
           {visibleForms.map((f, idx) => {
             const isActive = workingForm.id === f.id;
             const isPublished = f.status === 'PUBLISHED';
+            const isSuspended = isPublished && Boolean(f.isClosed);
+            const isLive = isPublished && !isSuspended;
             const menuOpen = openFormMenuId === f.id;
             const isBusy = busyMenuFormId === f.id;
             const dropUp = visibleForms.length > 2 && idx >= visibleForms.length - 2;
@@ -480,11 +483,10 @@ export default function WorkspaceSidebar({
                 >
                   <span className="drawer-form-title">{f.title || 'Untitled'}</span>
                   <span
-                    className={`inline-status ${isPublished ? 'live' : ''}`}
+                    className={`inline-status ${isLive ? 'live' : isSuspended ? 'suspended' : ''}`}
                     style={{ fontSize: 11 }}
                   >
-                    {isPublished && <span className="live-glow-dot" aria-hidden="true" />}
-                    {isPublished ? 'Live' : 'Draft'}
+                    {isLive ? 'Live' : isSuspended ? 'Suspended' : 'Draft'}
                   </span>
                 </button>
 
@@ -512,8 +514,14 @@ export default function WorkspaceSidebar({
                       disabled={isBusy}
                       onClick={() => handleMenuPublishToggle(f)}
                     >
-                      {isPublished ? <EyeOff size={14} /> : <Globe size={14} />}
-                      <span>{isPublished ? 'Unpublish' : 'Publish'}</span>
+                      {isLive ? (
+                        <PauseCircle size={14} />
+                      ) : isSuspended ? (
+                        <PlayCircle size={14} />
+                      ) : (
+                        <Globe size={14} />
+                      )}
+                      <span>{isLive ? 'Suspend' : isSuspended ? 'Resume' : 'Publish'}</span>
                     </button>
                     <button
                       type="button"
