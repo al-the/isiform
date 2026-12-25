@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
@@ -12,13 +12,8 @@ import {
 } from 'firebase/firestore';
 import {
   PanelLeft,
-  Plus,
-  LogOut,
-  LogIn,
   ExternalLink,
-  Trash2,
   Lock,
-  X,
   PenLine,
   Eye,
   Inbox,
@@ -29,7 +24,6 @@ import {
   Save,
   ArrowRight,
   CheckCircle2,
-  Briefcase,
 } from 'lucide-react';
 import {
   auth,
@@ -47,6 +41,7 @@ import {
   extractFormDescription,
   buildFormShareMeta,
   normalizeBlockStream,
+  cloneBlocksForDuplicate,
   reconcileQuestions,
 } from '../shared/engine.js';
 import {
@@ -57,6 +52,7 @@ import BlockStreamEditor from './components/BlockStreamEditor.jsx';
 import RespondentRuntime from './components/RespondentRuntime.jsx';
 import LandingPage from './components/LandingPage.jsx';
 import RoadmapPage from './components/RoadmapPage.jsx';
+import WorkspaceSidebar from './components/WorkspaceSidebar.jsx';
 import {
   SubmissionsPanel,
   SharePanel,
@@ -339,12 +335,43 @@ function PublicRespondentRoute({ formId }) {
   );
 }
 
-function makeUnsavedWorkingForm(templateBuilder = TEMPLATE_GALLERY[0].build) {
+const LOCAL_WORKSPACES_KEY = 'isiform_local_workspaces_v1';
+const ACTIVE_WORKSPACE_KEY = 'isiform_active_workspace_v1';
+const DEFAULT_LOCAL_WORKSPACES = [{ id: 'ws_personal', name: 'Personal' }];
+
+function loadLocalWorkspaces() {
+  if (typeof window === 'undefined') return DEFAULT_LOCAL_WORKSPACES;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_WORKSPACES_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const valid = parsed
+        .filter((w) => w && typeof w.id === 'string' && typeof w.name === 'string' && w.name.trim())
+        .map((w) => ({ id: w.id, name: w.name.trim().slice(0, 80) }));
+      if (valid.length > 0) return valid;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_LOCAL_WORKSPACES;
+}
+
+function loadSavedActiveWorkspaceId() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(ACTIVE_WORKSPACE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function makeUnsavedWorkingForm(templateBuilder = TEMPLATE_GALLERY[0].build, workspaceId = '') {
   const built = templateBuilder();
   const id = createShortId(6);
   const now = new Date().toISOString();
   return {
     id,
+    workspaceId: workspaceId || '',
     title: built.title,
     status: 'DRAFT',
     hasDraftBlocks: true,
@@ -423,12 +450,58 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
   const [toastMsg, setToastMsg] = useState('');
 
   const [cloudForms, setCloudForms] = useState([]);
+  const [cloudWorkspaces, setCloudWorkspaces] = useState([]);
+  const [localWorkspaces, setLocalWorkspaces] = useState(() => loadLocalWorkspaces());
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => loadSavedActiveWorkspaceId());
   const [cloudSubmissions, setCloudSubmissions] = useState([]);
   const [cloudWebhooks, setCloudWebhooks] = useState([]);
 
   const [workingForm, setWorkingForm] = useState(() => makeUnsavedWorkingForm());
   const [activeTab, setActiveTab] = useState('editor'); // 'editor' | 'preview' | 'submissions' | 'share' | 'settings' | 'templates'
   const [busyAction, setBusyAction] = useState('');
+
+  const latestWorkingFormRef = useRef(workingForm);
+  latestWorkingFormRef.current = workingForm;
+  const historyRef = useRef({
+    formId: workingForm.id,
+    past: [],
+    future: [],
+    lastInputAt: 0,
+    lastBlockUuid: '',
+  });
+
+  const workspaces = useMemo(() => {
+    if (cloudWorkspaces.length > 0) return cloudWorkspaces;
+    return user ? DEFAULT_LOCAL_WORKSPACES : localWorkspaces;
+  }, [cloudWorkspaces, localWorkspaces, user]);
+
+  const resolvedActiveWorkspaceId = useMemo(() => {
+    if (workspaces.some((w) => w.id === activeWorkspaceId)) return activeWorkspaceId;
+    return workspaces[0]?.id || 'ws_personal';
+  }, [workspaces, activeWorkspaceId]);
+
+  const persistableActiveWorkspaceId = useMemo(
+    () => (cloudWorkspaces.some((w) => w.id === resolvedActiveWorkspaceId) ? resolvedActiveWorkspaceId : ''),
+    [cloudWorkspaces, resolvedActiveWorkspaceId]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(LOCAL_WORKSPACES_KEY, JSON.stringify(localWorkspaces));
+    } catch {
+      // ignore storage errors
+    }
+  }, [localWorkspaces]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !resolvedActiveWorkspaceId) return;
+    try {
+      window.localStorage.setItem(ACTIVE_WORKSPACE_KEY, resolvedActiveWorkspaceId);
+    } catch {
+      // ignore storage errors
+    }
+  }, [resolvedActiveWorkspaceId]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -448,14 +521,17 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   useEffect(() => {
     let unsubForms = null;
+    let unsubWorkspaces = null;
     let unsubSubs = null;
     let unsubWebhooks = null;
 
     const cleanup = () => {
       unsubForms?.();
+      unsubWorkspaces?.();
       unsubSubs?.();
       unsubWebhooks?.();
       unsubForms = null;
+      unsubWorkspaces = null;
       unsubSubs = null;
       unsubWebhooks = null;
     };
@@ -466,10 +542,23 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
       if (!currentUser) {
         setCloudForms([]);
+        setCloudWorkspaces([]);
         setCloudSubmissions([]);
         setCloudWebhooks([]);
         return;
       }
+
+      unsubWorkspaces = onSnapshot(
+        query(collection(db, 'workspaces'), where('ownerId', '==', currentUser.uid)),
+        (snap) => {
+          setCloudWorkspaces(
+            snap.docs
+              .map((d) => d.data())
+              .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'workspaces')
+      );
 
       unsubForms = onSnapshot(
         query(collection(db, 'forms'), where('ownerId', '==', currentUser.uid)),
@@ -528,6 +617,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     const settings = { ...DEFAULT_FORM_SETTINGS, ...parseSafe(docData.settingsJson, {}) };
     setWorkingForm({
       id: docData.id,
+      workspaceId: docData.workspaceId || '',
       title: docData.title || extractFormTitle(draftBlocks),
       status: docData.status || 'DRAFT',
       hasDraftBlocks: Boolean(docData.hasDraftBlocks),
@@ -545,9 +635,45 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     setDrawerOpen(false);
   };
 
-  const handleBlocksChange = (nextBlocks) => {
+  const handleBlocksChange = useCallback((nextBlocks, options = {}) => {
+    const current = latestWorkingFormRef.current;
+    const h = historyRef.current;
+    if (h.formId !== current.id) {
+      h.formId = current.id;
+      h.past = [];
+      h.future = [];
+      h.lastInputAt = 0;
+      h.lastBlockUuid = '';
+    }
+
+    const now = Date.now();
+    const immediate = Boolean(options?.immediate);
+    const activeBlockUuid = options?.blockUuid || '';
+    const sameLength =
+      Array.isArray(current.blocks) &&
+      Array.isArray(nextBlocks) &&
+      current.blocks.length === nextBlocks.length;
+    const shouldCoalesce =
+      !immediate &&
+      sameLength &&
+      activeBlockUuid &&
+      h.lastBlockUuid === activeBlockUuid &&
+      now - h.lastInputAt < 750 &&
+      h.past.length > 0;
+
+    if (!shouldCoalesce) {
+      h.past.push({
+        blocks: current.blocks,
+        questions: current.questions,
+      });
+      if (h.past.length > 60) h.past.shift();
+    }
+    h.future = [];
+    h.lastInputAt = immediate ? 0 : now;
+    h.lastBlockUuid = immediate ? '' : activeBlockUuid;
+
     const nextTitle = extractFormTitle(nextBlocks);
-    const nextQuestions = reconcileQuestions(nextBlocks, workingForm.questions);
+    const nextQuestions = reconcileQuestions(nextBlocks, current.questions);
     setWorkingForm((prev) => ({
       ...prev,
       title: nextTitle,
@@ -555,25 +681,77 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       questions: nextQuestions,
       hasDraftBlocks: true,
     }));
-  };
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const current = latestWorkingFormRef.current;
+    const h = historyRef.current;
+    if (h.formId !== current.id || h.past.length === 0) return false;
+    const prevSnapshot = h.past.pop();
+    h.future.push({
+      blocks: current.blocks,
+      questions: current.questions,
+    });
+    h.lastInputAt = 0;
+    h.lastBlockUuid = '';
+    const nextTitle = extractFormTitle(prevSnapshot.blocks);
+    setWorkingForm((prev) => ({
+      ...prev,
+      title: nextTitle,
+      blocks: prevSnapshot.blocks,
+      questions: prevSnapshot.questions,
+      hasDraftBlocks: true,
+    }));
+    return true;
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const current = latestWorkingFormRef.current;
+    const h = historyRef.current;
+    if (h.formId !== current.id || h.future.length === 0) return false;
+    const nextSnapshot = h.future.pop();
+    h.past.push({
+      blocks: current.blocks,
+      questions: current.questions,
+    });
+    h.lastInputAt = 0;
+    h.lastBlockUuid = '';
+    const nextTitle = extractFormTitle(nextSnapshot.blocks);
+    setWorkingForm((prev) => ({
+      ...prev,
+      title: nextTitle,
+      blocks: nextSnapshot.blocks,
+      questions: nextSnapshot.questions,
+      hasDraftBlocks: true,
+    }));
+    return true;
+  }, []);
 
   const persistDraftDocument = async (signedInUser, normalized, reconciled, title) => {
     const now = new Date().toISOString();
     const formDocRef = doc(db, 'forms', workingForm.id);
-    const alreadyExists =
-      Boolean(workingForm.isPersisted) || cloudForms.some((f) => f.id === workingForm.id);
+    const existingCloudForm = cloudForms.find((f) => f.id === workingForm.id);
+    const alreadyExists = Boolean(workingForm.isPersisted) || Boolean(existingCloudForm);
+    const targetWorkspaceId =
+      workingForm.workspaceId && cloudWorkspaces.some((w) => w.id === workingForm.workspaceId)
+        ? workingForm.workspaceId
+        : persistableActiveWorkspaceId;
 
     if (alreadyExists) {
+      const updatePayload = {
+        title: title.slice(0, 300),
+        hasDraftBlocks: true,
+        isClosed: Boolean(workingForm.isClosed),
+        draftBlocksJson: JSON.stringify(normalized),
+        questionsJson: JSON.stringify(reconciled),
+        settingsJson: JSON.stringify(workingForm.settings || DEFAULT_FORM_SETTINGS),
+        updatedAt: now,
+      };
+      if (targetWorkspaceId && !existingCloudForm?.workspaceId) {
+        updatePayload.workspaceId = targetWorkspaceId;
+      }
       try {
-        await updateDoc(formDocRef, {
-          title: title.slice(0, 300),
-          hasDraftBlocks: true,
-          isClosed: Boolean(workingForm.isClosed),
-          draftBlocksJson: JSON.stringify(normalized),
-          questionsJson: JSON.stringify(reconciled),
-          settingsJson: JSON.stringify(workingForm.settings || DEFAULT_FORM_SETTINGS),
-          updatedAt: now,
-        });
+        await updateDoc(formDocRef, updatePayload);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `forms/${workingForm.id}`);
       }
@@ -593,6 +771,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         createdAt: now,
         updatedAt: now,
         publishedAt: '',
+        ...(targetWorkspaceId ? { workspaceId: targetWorkspaceId } : {}),
       };
       try {
         await setDoc(formDocRef, createPayload);
@@ -670,11 +849,316 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     }
   };
 
+  const handleSelectWorkspace = (wsId) => {
+    setActiveWorkspaceId(wsId);
+  };
+
+  const handleCreateWorkspace = async (rawName) => {
+    const trimmed = String(rawName || '').trim().slice(0, 80);
+    if (!trimmed) return;
+
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      const newId = `ws_${createShortId(8)}`;
+      setLocalWorkspaces((prev) => [...prev, { id: newId, name: trimmed }]);
+      setActiveWorkspaceId(newId);
+      showToast(`Created "${trimmed}"`);
+      return;
+    }
+
+    if (cloudWorkspaces.length === 0) {
+      const personalId = `ws_${createShortId(8)}`;
+      const personalNow = new Date(Date.now() - 1000).toISOString();
+      try {
+        await setDoc(doc(db, 'workspaces', personalId), {
+          id: personalId,
+          ownerId: currentUser.uid,
+          name: 'Personal',
+          createdAt: personalNow,
+          updatedAt: personalNow,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `workspaces/${personalId}`);
+      }
+    }
+
+    const newId = `ws_${createShortId(8)}`;
+    const now = new Date().toISOString();
+    try {
+      await setDoc(doc(db, 'workspaces', newId), {
+        id: newId,
+        ownerId: currentUser.uid,
+        name: trimmed,
+        createdAt: now,
+        updatedAt: now,
+      });
+      setActiveWorkspaceId(newId);
+      showToast(`Created "${trimmed}"`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `workspaces/${newId}`);
+    }
+  };
+
+  const handleRenameWorkspace = async (wsId, rawName) => {
+    const trimmed = String(rawName || '').trim().slice(0, 80);
+    if (!trimmed) return;
+
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setLocalWorkspaces((prev) =>
+        prev.map((w) => (w.id === wsId ? { ...w, name: trimmed } : w))
+      );
+      showToast('Workspace renamed');
+      return;
+    }
+
+    if (cloudWorkspaces.length === 0) {
+      const newId = `ws_${createShortId(8)}`;
+      const now = new Date().toISOString();
+      try {
+        await setDoc(doc(db, 'workspaces', newId), {
+          id: newId,
+          ownerId: currentUser.uid,
+          name: trimmed,
+          createdAt: now,
+          updatedAt: now,
+        });
+        setActiveWorkspaceId(newId);
+        showToast('Workspace renamed');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `workspaces/${newId}`);
+      }
+      return;
+    }
+
+    try {
+      await updateDoc(doc(db, 'workspaces', wsId), {
+        name: trimmed,
+        updatedAt: new Date().toISOString(),
+      });
+      showToast('Workspace renamed');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `workspaces/${wsId}`);
+    }
+  };
+
+  const handleDeleteWorkspace = async (wsId) => {
+    if (workspaces.length <= 1) return;
+    const remaining = workspaces.filter((w) => w.id !== wsId);
+    const fallbackWs = remaining[0];
+    if (!fallbackWs) return;
+
+    const primaryId = workspaces[0]?.id || 'ws_personal';
+    const currentUser = auth.currentUser;
+
+    if (!currentUser) {
+      setLocalWorkspaces(remaining);
+      if (resolvedActiveWorkspaceId === wsId) setActiveWorkspaceId(fallbackWs.id);
+      if ((workingForm.workspaceId || primaryId) === wsId) {
+        setWorkingForm((prev) => ({ ...prev, workspaceId: fallbackWs.id }));
+      }
+      showToast('Workspace deleted');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const affectedForms = cloudForms.filter((f) => (f.workspaceId || primaryId) === wsId);
+    try {
+      await Promise.all(
+        affectedForms.map((f) =>
+          updateDoc(doc(db, 'forms', f.id), {
+            workspaceId: fallbackWs.id,
+            updatedAt: now,
+          })
+        )
+      );
+      await deleteDoc(doc(db, 'workspaces', wsId));
+      if (resolvedActiveWorkspaceId === wsId) setActiveWorkspaceId(fallbackWs.id);
+      if ((workingForm.workspaceId || primaryId) === wsId) {
+        setWorkingForm((prev) => ({ ...prev, workspaceId: fallbackWs.id }));
+      }
+      showToast('Workspace deleted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `workspaces/${wsId}`);
+    }
+  };
+
+  const handleDuplicateForm = async (sourceForm) => {
+    // Only allow duplicating saved drafts and published forms (never unsaved local drafts)
+    if (!sourceForm || sourceForm.isUnsavedDraft || !sourceForm.id) return;
+    const isPersistedCloud = cloudForms.some((f) => f.id === sourceForm.id);
+    if (!isPersistedCloud) return;
+
+    const signedInUser = auth.currentUser || (await ensureSignedInUser());
+    if (!signedInUser) return;
+
+    const isCurrentWorking = sourceForm.id === workingForm.id;
+    const parsedDraft = parseSafe(sourceForm.draftBlocksJson, []);
+    const parsedPublished = parseSafe(sourceForm.publishedBlocksJson, []);
+    const rawBlocks = isCurrentWorking
+      ? workingForm.blocks
+      : parsedDraft.length > 0
+      ? parsedDraft
+      : parsedPublished;
+
+    const normalizedSource = normalizeBlockStream(rawBlocks);
+    const baseTitle =
+      (isCurrentWorking ? workingForm.title : sourceForm.title) ||
+      extractFormTitle(normalizedSource) ||
+      'Untitled';
+    const copyTitle = `${baseTitle} (Copy)`.slice(0, 300);
+
+    const duplicatedBlocks = cloneBlocksForDuplicate(normalizedSource, copyTitle);
+    const reconciled = reconcileQuestions(duplicatedBlocks, []);
+    const rawSettings = isCurrentWorking
+      ? workingForm.settings || DEFAULT_FORM_SETTINGS
+      : { ...DEFAULT_FORM_SETTINGS, ...parseSafe(sourceForm.settingsJson, {}) };
+    const settings = JSON.parse(JSON.stringify(rawSettings));
+
+    const sourceWsId = sourceForm.workspaceId || persistableActiveWorkspaceId;
+    const targetWsId = cloudWorkspaces.some((w) => w.id === sourceWsId)
+      ? sourceWsId
+      : persistableActiveWorkspaceId;
+
+    let newId = createShortId(6);
+    while (newId === sourceForm.id || cloudForms.some((f) => f.id === newId)) {
+      newId = createShortId(6);
+    }
+
+    const now = new Date().toISOString();
+    const createPayload = {
+      id: newId,
+      ownerId: signedInUser.uid,
+      title: copyTitle,
+      status: 'DRAFT',
+      hasDraftBlocks: true,
+      isClosed: false,
+      draftBlocksJson: JSON.stringify(duplicatedBlocks),
+      publishedBlocksJson: '[]',
+      questionsJson: JSON.stringify(reconciled),
+      settingsJson: JSON.stringify(settings),
+      submissionCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: '',
+      ...(targetWsId ? { workspaceId: targetWsId } : {}),
+    };
+
+    try {
+      await setDoc(doc(db, 'forms', newId), createPayload);
+      setCloudForms((prev) =>
+        prev.some((f) => f.id === newId) ? prev : [createPayload, ...prev]
+      );
+      historyRef.current = {
+        formId: newId,
+        past: [],
+        future: [],
+        lastInputAt: 0,
+        lastBlockUuid: '',
+      };
+      setWorkingForm({
+        id: newId,
+        workspaceId: targetWsId,
+        title: copyTitle,
+        status: 'DRAFT',
+        hasDraftBlocks: true,
+        isClosed: false,
+        blocks: duplicatedBlocks,
+        publishedBlocks: [],
+        questions: reconciled,
+        settings,
+        submissionCount: 0,
+        createdAt: now,
+        updatedAt: now,
+        publishedAt: '',
+        isPersisted: true,
+      });
+      setActiveTab('editor');
+      showToast('Duplicated as new draft');
+    } catch (err) {
+      showToast(err?.message || 'Unable to duplicate form.');
+      handleFirestoreError(err, OperationType.CREATE, `forms/${newId}`);
+    }
+  };
+
+  const handleTogglePublishForm = async (formDoc) => {
+    try {
+      const signedInUser = await ensureSignedInUser();
+      if (!signedInUser) return;
+      const idToken = await signedInUser.getIdToken();
+
+      if (formDoc.status === 'PUBLISHED') {
+        const resp = await fetch(`/api/forms/${encodeURIComponent(formDoc.id)}/unpublish`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const result = await resp.json();
+        if (!resp.ok) throw new Error(result?.error || 'Unpublish failed.');
+        if (workingForm.id === formDoc.id) {
+          setWorkingForm((prev) => ({
+            ...prev,
+            status: 'DRAFT',
+            hasDraftBlocks: true,
+            updatedAt: result.updatedAt || new Date().toISOString(),
+          }));
+        }
+        showToast('Unpublished');
+        return;
+      }
+
+      if (formDoc.isUnsavedDraft || formDoc.id === workingForm.id) {
+        await handlePublishForm();
+        return;
+      }
+
+      const blocks = normalizeBlockStream(parseSafe(formDoc.draftBlocksJson, []));
+      const resp = await fetch(`/api/forms/${encodeURIComponent(formDoc.id)}/publish`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ blocks }),
+      });
+      const result = await resp.json();
+      if (!resp.ok) throw new Error(result?.error || 'Publish failed.');
+
+      if (workingForm.id === formDoc.id) {
+        setWorkingForm((prev) => ({
+          ...prev,
+          title: result.title || prev.title,
+          status: 'PUBLISHED',
+          hasDraftBlocks: false,
+          blocks,
+          publishedBlocks: blocks,
+          questions: result.questions || prev.questions,
+          publishedAt: result.publishedAt,
+          updatedAt: result.publishedAt,
+          isPersisted: true,
+        }));
+      }
+      showToast('Published');
+    } catch (err) {
+      showToast(err?.message || 'Unable to update publish status.');
+    }
+  };
+
   const handleDeleteForm = async (targetFormId) => {
+    const isPersistedCloud = cloudForms.some((f) => f.id === targetFormId);
+    if (!isPersistedCloud) {
+      if (workingForm.id === targetFormId) {
+        setWorkingForm(makeUnsavedWorkingForm(TEMPLATE_GALLERY[0].build, persistableActiveWorkspaceId));
+      }
+      showToast('Draft cleared');
+      return;
+    }
+
     if (!auth.currentUser) return;
     try {
       await deleteDoc(doc(db, 'forms', targetFormId));
-      if (workingForm.id === targetFormId) setWorkingForm(makeUnsavedWorkingForm());
+      if (workingForm.id === targetFormId) {
+        setWorkingForm(makeUnsavedWorkingForm(TEMPLATE_GALLERY[0].build, persistableActiveWorkspaceId));
+      }
       showToast('Deleted');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `forms/${targetFormId}`);
@@ -825,7 +1309,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
         onSelectTemplate={(templateId) => {
           const tpl = TEMPLATE_GALLERY.find((item) => item.id === templateId);
           if (tpl) {
-            setWorkingForm(makeUnsavedWorkingForm(tpl.build));
+            setWorkingForm(makeUnsavedWorkingForm(tpl.build, persistableActiveWorkspaceId));
             showToast(`Loaded ${tpl.name}`);
           }
           setActiveTab('editor');
@@ -988,142 +1472,38 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       )}
 
       {/* Slide-Over Workspace Drawer */}
-      {drawerOpen && (
-        <>
-          <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />
-          <aside className="workspace-drawer" aria-label="Workspace forms">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em' }}>
-                Workspace
-              </span>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-xs"
-                  onClick={() => {
-                    setWorkingForm(makeUnsavedWorkingForm(TEMPLATE_GALLERY[0].build));
-                    setActiveTab('editor');
-                    setDrawerOpen(false);
-                  }}
-                >
-                  <Plus size={13} /> Blank
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Close workspace drawer"
-                  onClick={() => setDrawerOpen(false)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-
-            <p className="drawer-section-label">My Forms</p>
-            <div className="drawer-form-list">
-              {!isPersistedInList && (
-                <button
-                  type="button"
-                  className="drawer-form-item active"
-                  onClick={() => {
-                    setActiveTab('editor');
-                    setDrawerOpen(false);
-                  }}
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {workingForm.title || 'Untitled'}
-                  </span>
-                  <span className="inline-status" style={{ fontSize: 11.5 }}>
-                    Draft
-                  </span>
-                </button>
-              )}
-
-              {cloudForms.map((f) => (
-                <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <button
-                    type="button"
-                    className={`drawer-form-item ${workingForm.id === f.id ? 'active' : ''}`}
-                    style={{ flex: 1 }}
-                    onClick={() => {
-                      selectCloudForm(f);
-                      setActiveTab('editor');
-                    }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {f.title || 'Untitled'}
-                    </span>
-                    <span
-                      className={`inline-status ${f.status === 'PUBLISHED' ? 'live' : ''}`}
-                      style={{ fontSize: 11 }}
-                    >
-                      {f.status === 'PUBLISHED' ? 'Live' : 'Draft'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Delete form"
-                    aria-label={`Delete ${f.title || 'Untitled'}`}
-                    onClick={() => handleDeleteForm(f.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button
-                type="button"
-                className="drawer-form-item"
-                onClick={() => {
-                  setActiveTab('templates');
-                  setDrawerOpen(false);
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <LayoutGrid size={15} /> Browse templates
-                </span>
-              </button>
-
-              <a
-                href="https://isiform.malim.my/services"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="drawer-form-item"
-                style={{ textDecoration: 'none' }}
-                onClick={() => setDrawerOpen(false)}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Briefcase size={15} /> Request for services
-                </span>
-                <ExternalLink size={13} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
-              </a>
-
-              {user ? (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px', fontSize: 12.5, color: 'var(--fg-secondary)' }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {user.email || user.displayName}
-                  </span>
-                  <button type="button" className="icon-btn" title="Sign out" onClick={signOutUser}>
-                    <LogOut size={15} />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ width: '100%' }}
-                  onClick={ensureSignedInUser}
-                >
-                  <LogIn size={15} /> Sign in with Google
-                </button>
-              )}
-            </div>
-          </aside>
-        </>
-      )}
+      <WorkspaceSidebar
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        user={user}
+        onSignIn={ensureSignedInUser}
+        onSignOut={signOutUser}
+        workspaces={workspaces}
+        activeWorkspaceId={resolvedActiveWorkspaceId}
+        onSelectWorkspace={handleSelectWorkspace}
+        onCreateWorkspace={handleCreateWorkspace}
+        onRenameWorkspace={handleRenameWorkspace}
+        onDeleteWorkspace={handleDeleteWorkspace}
+        forms={cloudForms}
+        workingForm={workingForm}
+        isPersistedInList={isPersistedInList}
+        onSelectForm={(f) => {
+          if (f) selectCloudForm(f);
+          setActiveTab('editor');
+          setDrawerOpen(false);
+        }}
+        onCreateBlankForm={() => {
+          setWorkingForm(
+            makeUnsavedWorkingForm(TEMPLATE_GALLERY[0].build, persistableActiveWorkspaceId)
+          );
+          setActiveTab('editor');
+          setDrawerOpen(false);
+        }}
+        onDuplicateForm={handleDuplicateForm}
+        onTogglePublishForm={handleTogglePublishForm}
+        onDeleteForm={handleDeleteForm}
+        onOpenTemplates={() => setActiveTab('templates')}
+      />
 
       {/* Main Porcelain Viewport */}
       <main className="zen-main">
@@ -1134,6 +1514,8 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             isPublishedLive={isPublishedSynced}
             e2eeEnabled={Boolean(workingForm.settings?.e2eeEnabled)}
             onChangeBlocks={handleBlocksChange}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
             onOpenEncryptionSettings={() => setActiveTab('settings')}
           />
         )}
@@ -1201,7 +1583,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
                     type="button"
                     className="template-card"
                     onClick={() => {
-                      setWorkingForm(makeUnsavedWorkingForm(tpl.build));
+                      setWorkingForm(makeUnsavedWorkingForm(tpl.build, persistableActiveWorkspaceId));
                       setActiveTab('editor');
                       showToast(`Loaded ${tpl.name}`);
                     }}

@@ -1,5 +1,6 @@
 // Isomorphic zero-DOM 1D block stream engine for isiform
 // Uniform 5-key block envelope across 39 core document/form blocks + 2 extended structured blocks (YES_NO, REPEATABLE_TABLE)
+import { resolveRichRunsWithMentions, spliceRunsForReplacement } from './richText.js';
 
 export const CORE_BLOCK_TYPES = Object.freeze([
   // Layout & Typography (9)
@@ -753,6 +754,77 @@ export function injectFormMetaIntoHtml(html, meta) {
   return `${metaBlock}\n${out}`;
 }
 
+export function cloneBlocksForDuplicate(rawBlocks, copyTitle) {
+  const normalized = normalizeBlockStream(rawBlocks);
+  const idMap = new Map();
+
+  normalized.forEach((b) => {
+    if (b.uuid && !idMap.has(b.uuid)) idMap.set(b.uuid, createUuid());
+    if (b.groupUuid && !idMap.has(b.groupUuid)) idMap.set(b.groupUuid, createUuid());
+  });
+
+  const remapValue = (val) => {
+    if (typeof val === 'string') {
+      if (idMap.has(val)) return idMap.get(val);
+      if (val.includes('{{@')) {
+        return val.replace(/\{\{@([^}|]+)(\|[^}]*)?\}\}/g, (match, ref, fallback = '') => {
+          const trimmed = ref.trim();
+          return idMap.has(trimmed) ? `{{@${idMap.get(trimmed)}${fallback}}}` : match;
+        });
+      }
+      return val;
+    }
+    if (Array.isArray(val)) {
+      return val.map(remapValue);
+    }
+    if (val && typeof val === 'object') {
+      const next = {};
+      Object.keys(val).forEach((k) => {
+        next[k] = remapValue(val[k]);
+      });
+      return next;
+    }
+    return val;
+  };
+
+  const cloned = normalized.map((b) => ({
+    ...b,
+    uuid: idMap.get(b.uuid) || createUuid(),
+    groupUuid: idMap.get(b.groupUuid) || createUuid(),
+    payload: remapValue(b.payload || {}),
+  }));
+
+  const safeTitle = typeof copyTitle === 'string' ? copyTitle.slice(0, 300) : '';
+  const titleIdx = cloned.findIndex((b) => b.type === 'FORM_TITLE');
+  if (titleIdx >= 0) {
+    const titleBlock = cloned[titleIdx];
+    const origText = typeof titleBlock.payload?.text === 'string' ? titleBlock.payload.text : '';
+    const nextPayload = { ...(titleBlock.payload || {}), text: safeTitle };
+    if (Array.isArray(nextPayload.richRuns) && nextPayload.richRuns.length > 0) {
+      if (origText && safeTitle.startsWith(origText)) {
+        const suffix = safeTitle.slice(origText.length);
+        const spliced = spliceRunsForReplacement(
+          origText,
+          nextPayload.richRuns,
+          origText.length,
+          origText.length,
+          suffix,
+          {}
+        );
+        if (spliced.richRuns) nextPayload.richRuns = spliced.richRuns;
+        else delete nextPayload.richRuns;
+      } else {
+        delete nextPayload.richRuns;
+      }
+    }
+    cloned[titleIdx] = { ...titleBlock, payload: nextPayload };
+  } else if (safeTitle) {
+    cloned.unshift(createBlock('FORM_TITLE', 'FORM_TITLE', { text: safeTitle }));
+  }
+
+  return normalizeBlockStream(cloned);
+}
+
 export function buildWidgetUnits(blocks) {
   const units = [];
   const seenUnitIds = new Set();
@@ -1488,6 +1560,16 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
               metadata
             )
           : '',
+        resolvedTitleRuns: u.titleBlock
+          ? resolveRichRunsWithMentions(
+              u.titleBlock.payload?.text || '',
+              u.titleBlock.payload?.richRuns,
+              u.titleBlock.payload?.mentions,
+              resolveTextWithMentions,
+              getValueByFieldUuid,
+              metadata
+            )
+          : [],
         resolvedText:
           u.blocks[0] && typeof u.blocks[0].payload?.text === 'string'
             ? resolveTextWithMentions(
@@ -1497,6 +1579,17 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
                 metadata
               )
             : '',
+        resolvedTextRuns:
+          u.blocks[0] && typeof u.blocks[0].payload?.text === 'string'
+            ? resolveRichRunsWithMentions(
+                u.blocks[0].payload.text,
+                u.blocks[0].payload?.richRuns,
+                u.blocks[0].payload?.mentions,
+                resolveTextWithMentions,
+                getValueByFieldUuid,
+                metadata
+              )
+            : [],
       }));
 
     const pageObj = {

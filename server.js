@@ -611,6 +611,42 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
   }
 });
 
+// Author route: unpublish a live form back to DRAFT status
+app.post('/api/forms/:formId/unpublish', requireAuth, async (req, res) => {
+  try {
+    const { formId } = req.params;
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(formId)) {
+      return res.status(400).json({ error: 'Invalid form ID.' });
+    }
+    const formRef = adminDb.collection('forms').doc(formId);
+    const snap = await formRef.get();
+
+    if (!snap.exists) return res.status(404).json({ error: 'Form not found.' });
+    const formData = snap.data();
+    if (formData.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden: you do not own this form.' });
+    }
+
+    const now = new Date().toISOString();
+    await formRef.update({
+      status: 'DRAFT',
+      hasDraftBlocks: true,
+      updatedAt: now,
+    });
+    publicStatsCache.expiresAt = 0;
+
+    return res.json({
+      id: formId,
+      status: 'DRAFT',
+      hasDraftBlocks: true,
+      updatedAt: now,
+    });
+  } catch (err) {
+    console.error('Unpublish error:', err);
+    return res.status(500).json({ error: 'Failed to unpublish form.' });
+  }
+});
+
 // Author route: Submission Workflow Status Tracker update
 const ALLOWED_WORKFLOW_STATUSES = new Set([
   'Submitted',

@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-25 | UI | **Multi-Workspace Sidebar, Live Indicator, Form Duplication & Desktop Layout Formatting** — Added Notion-style multiple workspaces (create, rename, delete) with a cleaner switcher, replaced the sidebar bin icon with a three-dot menu to publish/unpublish, delete, or duplicate saved drafts and published forms as independent copies, added a glowing green indicator for live forms, and enabled desktop-only undo/redo plus bold, italic, underline, and hyperlink formatting on layout text blocks. | @al-the | main |
 | 2026-12-25 | UI | **Request for Services Link in Workspace Sidebar** — Replaced the sidebar roadmap shortcut with a direct Request for services link to `isiform.malim.my/services`, while keeping Roadmap accessible from the home page footer. | @al-the | main |
 | 2026-12-24 | Security | **Published-Form Security Disclaimer** — Added a clear footer disclaimer to published forms explaining data sharing with form owners, isiform's responsibility limits, and password safety. | @al-the | [1be5325](https://github.com/al-the/isiform/commit/1be5325) |
 | 2026-12-24 | Infra | **Reorganized Planned Roadmap Milestones** — Updated the roadmap XML milestone numbering and removed the unavailable planned language milestone. | @al-the | [5f1cbcb](https://github.com/al-the/isiform/commit/5f1cbcb) |

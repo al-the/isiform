@@ -19,6 +19,12 @@ import {
   Clock,
   PenTool,
   X,
+  Bold,
+  Italic,
+  Underline,
+  ExternalLink,
+  Unlink,
+  Check,
 } from 'lucide-react';
 import {
   SLASH_CATALOG,
@@ -35,7 +41,15 @@ import {
   getOperatorsForWidgetType,
   parseEmbedMedia,
 } from '../../shared/engine.js';
+import {
+  toggleRunFormat,
+  applyHyperlinkToRange,
+  getFormattingAtRange,
+  spliceRunsForReplacement,
+  sanitizeHyperlinkUrl,
+} from '../../shared/richText.js';
 import LogicBlockEditor from './LogicBlockEditor.jsx';
+import RichTextBlock, { isDesktopFormattingActive } from './RichTextBlock.jsx';
 
 const SLASH_CATEGORIES = [
   'All',
@@ -205,6 +219,8 @@ export default function BlockStreamEditor({
   isPublishedLive = false,
   e2eeEnabled = false,
   onChangeBlocks,
+  onUndo,
+  onRedo,
   onOpenEncryptionSettings,
 }) {
   const [slashState, setSlashState] = useState(null);
@@ -216,14 +232,21 @@ export default function BlockStreamEditor({
   const [dragState, setDragState] = useState(null);
   const [recentlyMovedUnitId, setRecentlyMovedUnitId] = useState(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [selectionToolbar, setSelectionToolbar] = useState(null);
 
   const slashInputRef = useRef(null);
+  const linkInputRef = useRef(null);
   const unitElMapRef = useRef(new Map());
+  const richBlockRefs = useRef(new Map());
   const dragPendingRef = useRef(null);
   const suppressMenuClickRef = useRef(false);
   const moveFlashTimerRef = useRef(null);
   const unitsRef = useRef([]);
   const relocateUnitRef = useRef(null);
+  const onUndoRef = useRef(onUndo);
+  onUndoRef.current = onUndo;
+  const onRedoRef = useRef(onRedo);
+  onRedoRef.current = onRedo;
 
   const units = useMemo(() => buildWidgetUnits(blocks), [blocks]);
   const rows = useMemo(() => layoutUnitsIntoRows(units), [units]);
@@ -255,9 +278,51 @@ export default function BlockStreamEditor({
         setSlashState(null);
         setMentionState(null);
       }
+      if (
+        !e.target.closest('.selection-format-popover') &&
+        !e.target.closest('.rich-editable')
+      ) {
+        setSelectionToolbar(null);
+      }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  // Desktop-only Undo (Ctrl/Cmd+Z) & Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!isDesktopFormattingActive() || e.isComposing) return;
+      const target = e.target;
+      if (target?.closest?.('.selection-format-popover')) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod || e.altKey) return;
+      const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+
+      const isUndo = !e.shiftKey && key === 'z';
+      const isRedo =
+        (e.shiftKey && key === 'z') || (e.ctrlKey && !e.metaKey && !e.shiftKey && key === 'y');
+
+      if (isUndo && onUndoRef.current) {
+        const handled = onUndoRef.current();
+        if (handled) {
+          e.preventDefault();
+          setSlashState(null);
+          setMentionState(null);
+          setSelectionToolbar(null);
+        }
+      } else if (isRedo && onRedoRef.current) {
+        const handled = onRedoRef.current();
+        if (handled) {
+          e.preventDefault();
+          setSlashState(null);
+          setMentionState(null);
+          setSelectionToolbar(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
   useEffect(() => {
@@ -397,11 +462,29 @@ export default function BlockStreamEditor({
     });
   }, [slashState]);
 
-  const commitBlocks = (nextRaw) => onChangeBlocks(normalizeBlockStream(nextRaw));
+  const commitBlocks = (nextRaw, options = { immediate: true }) =>
+    onChangeBlocks(normalizeBlockStream(nextRaw), options);
 
-  const updateBlockPayload = (uuid, patch) => {
+  const updateBlockPayload = (uuid, patch, meta = { immediate: false }) => {
     commitBlocks(
-      blocks.map((b) => (b.uuid === uuid ? { ...b, payload: { ...b.payload, ...patch } } : b))
+      blocks.map((b) => (b.uuid === uuid ? { ...b, payload: { ...b.payload, ...patch } } : b)),
+      { immediate: Boolean(meta?.immediate), blockUuid: uuid }
+    );
+  };
+
+  const updateLayoutRichText = (uuid, nextText, nextRichRuns, meta = { immediate: false }) => {
+    commitBlocks(
+      blocks.map((b) => {
+        if (b.uuid !== uuid) return b;
+        const nextPayload = { ...b.payload, text: nextText };
+        if (Array.isArray(nextRichRuns) && nextRichRuns.length > 0) {
+          nextPayload.richRuns = nextRichRuns;
+        } else {
+          delete nextPayload.richRuns;
+        }
+        return { ...b, payload: nextPayload };
+      }),
+      { immediate: Boolean(meta?.immediate), blockUuid: uuid }
     );
   };
 
@@ -409,7 +492,8 @@ export default function BlockStreamEditor({
     commitBlocks(
       blocks.map((b) =>
         b.groupUuid === groupUuid ? { ...b, payload: { ...b.payload, ...patch } } : b
-      )
+      ),
+      { immediate: true }
     );
   };
 
@@ -548,10 +632,17 @@ export default function BlockStreamEditor({
     const target = blocks.find((b) => b.uuid === targetBlockUuid);
     if (!target) return;
     const prevText = target.payload?.text || '';
-    const cleaned = prevText.endsWith('@') ? prevText.slice(0, -1) : prevText;
-    updateBlockPayload(targetBlockUuid, {
-      text: `${cleaned}${cleaned && !cleaned.endsWith(' ') ? ' ' : ''}${tokenExpr}`,
-    });
+    const cleanedLen = prevText.endsWith('@') ? prevText.length - 1 : prevText.length;
+    const needsSpace = cleanedLen > 0 && !prevText.slice(0, cleanedLen).endsWith(' ');
+    const inserted = `${needsSpace ? ' ' : ''}${tokenExpr}`;
+    const res = spliceRunsForReplacement(
+      prevText,
+      target.payload?.richRuns || null,
+      cleanedLen,
+      prevText.length,
+      inserted
+    );
+    updateLayoutRichText(targetBlockUuid, res.text, res.richRuns, { immediate: true });
     setMentionState(null);
   };
 
@@ -912,7 +1003,7 @@ export default function BlockStreamEditor({
   };
 
   const handleTextWatch = (e, blockUuid, blockIndex, val) => {
-    updateBlockPayload(blockUuid, { text: val });
+    updateBlockPayload(blockUuid, { text: val }, { immediate: false });
     if (val === '/') {
       openSlashMenuAt(e.currentTarget, blockIndex, blockUuid, '');
     } else if (val.endsWith('@')) {
@@ -923,6 +1014,94 @@ export default function BlockStreamEditor({
         y: Math.min(window.innerHeight - 320, rect.bottom + 6),
       });
     }
+  };
+
+  const handleLayoutRichWatch = (anchorEl, blockUuid, blockIndex, nextText, nextRichRuns, meta) => {
+    updateLayoutRichText(blockUuid, nextText, nextRichRuns, meta);
+    if (nextText === '/' && anchorEl) {
+      openSlashMenuAt(anchorEl, blockIndex, blockUuid, '');
+    } else if (nextText.endsWith('@') && anchorEl) {
+      const rect = anchorEl.getBoundingClientRect();
+      setMentionState({
+        targetBlockUuid: blockUuid,
+        x: Math.min(window.innerWidth - 340, rect.left + 16),
+        y: Math.min(window.innerHeight - 320, rect.bottom + 6),
+      });
+    }
+  };
+
+  const handleRichSelectionChange = (selInfo) => {
+    if (!selInfo) {
+      setSelectionToolbar((prev) => (prev?.linkMode ? prev : null));
+      return;
+    }
+    setSelectionToolbar({
+      ...selInfo,
+      linkMode: false,
+      urlDraft: selInfo.formats?.href || '',
+      urlError: '',
+    });
+  };
+
+  const handleOpenLinkPopover = (selInfo) => {
+    if (!selInfo) return;
+    if (selInfo.selStart === selInfo.selEnd && !selInfo.formats?.href) {
+      setLiveAnnouncement('Select text first to add a hyperlink.');
+      return;
+    }
+    setSelectionToolbar({
+      ...selInfo,
+      linkMode: true,
+      urlDraft: selInfo.formats?.href || '',
+      urlError: '',
+    });
+    requestAnimationFrame(() => {
+      linkInputRef.current?.focus();
+      linkInputRef.current?.select?.();
+    });
+  };
+
+  const handleToolbarToggleFormat = (formatKey) => {
+    if (!selectionToolbar) return;
+    const { blockUuid, selStart, selEnd } = selectionToolbar;
+    const b = blocks.find((item) => item.uuid === blockUuid);
+    if (!b) return;
+    const res = toggleRunFormat(
+      b.payload?.text || '',
+      b.payload?.richRuns || null,
+      selStart,
+      selEnd,
+      formatKey
+    );
+    updateLayoutRichText(blockUuid, res.text, res.richRuns, { immediate: true });
+    const nextFormats = getFormattingAtRange(res.text, res.richRuns, selStart, selEnd);
+    setSelectionToolbar((prev) => (prev ? { ...prev, formats: nextFormats } : null));
+    requestAnimationFrame(() => {
+      richBlockRefs.current.get(blockUuid)?.focusRange(selStart, selEnd);
+    });
+  };
+
+  const handleApplyHyperlink = (rawUrl) => {
+    if (!selectionToolbar) return;
+    const { blockUuid, selStart, selEnd } = selectionToolbar;
+    const b = blocks.find((item) => item.uuid === blockUuid);
+    if (!b) return;
+    const res = applyHyperlinkToRange(
+      b.payload?.text || '',
+      b.payload?.richRuns || null,
+      selStart,
+      selEnd,
+      rawUrl
+    );
+    if (res.error) {
+      setSelectionToolbar((prev) => (prev ? { ...prev, urlError: res.error } : null));
+      return;
+    }
+    updateLayoutRichText(blockUuid, res.text, res.richRuns, { immediate: true });
+    setSelectionToolbar(null);
+    requestAnimationFrame(() => {
+      richBlockRefs.current.get(blockUuid)?.focusRange(selStart, selEnd);
+    });
   };
 
   const renderUnit = (unit) => {
@@ -1155,13 +1334,23 @@ export default function BlockStreamEditor({
           const bIdx = blocks.findIndex((x) => x.uuid === b0.uuid);
           if (b0.type === 'FORM_TITLE') {
             return (
-              <AutoGrow
-                type="text"
+              <RichTextBlock
+                ref={(node) => {
+                  if (node) richBlockRefs.current.set(b0.uuid, node);
+                  else richBlockRefs.current.delete(b0.uuid);
+                }}
+                blockUuid={b0.uuid}
                 aria-label="Form title"
                 className="bare-input title-h1-input"
                 placeholder="Form title"
+                allowNewline={false}
                 value={b0.payload?.text ?? ''}
-                onChange={(e) => handleTextWatch(e, b0.uuid, bIdx, e.target.value)}
+                richRuns={b0.payload?.richRuns || null}
+                onUpdateRichText={(nextText, nextRuns, meta) =>
+                  handleLayoutRichWatch(null, b0.uuid, bIdx, nextText, nextRuns, meta)
+                }
+                onSelectionStateChange={handleRichSelectionChange}
+                onOpenLinkPopover={handleOpenLinkPopover}
               />
             );
           }
@@ -1173,13 +1362,23 @@ export default function BlockStreamEditor({
                 ? 'heading-2-input'
                 : 'heading-3-input';
             return (
-              <AutoGrow
-                type="text"
+              <RichTextBlock
+                ref={(node) => {
+                  if (node) richBlockRefs.current.set(b0.uuid, node);
+                  else richBlockRefs.current.delete(b0.uuid);
+                }}
+                blockUuid={b0.uuid}
                 aria-label={b0.type}
                 className={`bare-input ${cls}`}
                 placeholder={b0.type.replace('_', ' ').toLowerCase()}
+                allowNewline={false}
                 value={b0.payload?.text ?? ''}
-                onChange={(e) => handleTextWatch(e, b0.uuid, bIdx, e.target.value)}
+                richRuns={b0.payload?.richRuns || null}
+                onUpdateRichText={(nextText, nextRuns, meta) =>
+                  handleLayoutRichWatch(null, b0.uuid, bIdx, nextText, nextRuns, meta)
+                }
+                onSelectionStateChange={handleRichSelectionChange}
+                onOpenLinkPopover={handleOpenLinkPopover}
               />
             );
           }
@@ -1191,21 +1390,37 @@ export default function BlockStreamEditor({
                 ? 'question-prompt-input'
                 : 'paragraph-input';
             return (
-              <AutoGrow
-                type="text"
+              <RichTextBlock
+                ref={(node) => {
+                  if (node) richBlockRefs.current.set(b0.uuid, node);
+                  else richBlockRefs.current.delete(b0.uuid);
+                }}
+                blockUuid={b0.uuid}
                 aria-label={b0.type}
                 className={`bare-input ${cls}`}
                 placeholder="Type '/' to insert blocks, or '@' to mention..."
+                allowNewline={b0.type === 'TEXT'}
                 value={b0.payload?.text ?? ''}
-                onChange={(e) => handleTextWatch(e, b0.uuid, bIdx, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const next = [...blocks];
-                    next.splice(bIdx + 1, 0, createBlock('TEXT', 'TEXT', { text: '' }));
-                    commitBlocks(next);
-                  }
+                richRuns={b0.payload?.richRuns || null}
+                onUpdateRichText={(nextText, nextRuns, meta) =>
+                  handleLayoutRichWatch(
+                    richBlockRefs.current.get(b0.uuid)
+                      ? document.querySelector(`[data-rich-block="${b0.uuid}"]`)
+                      : null,
+                    b0.uuid,
+                    bIdx,
+                    nextText,
+                    nextRuns,
+                    meta
+                  )
+                }
+                onEnter={() => {
+                  const next = [...blocks];
+                  next.splice(bIdx + 1, 0, createBlock('TEXT', 'TEXT', { text: '' }));
+                  commitBlocks(next, { immediate: true });
                 }}
+                onSelectionStateChange={handleRichSelectionChange}
+                onOpenLinkPopover={handleOpenLinkPopover}
               />
             );
           }
@@ -2631,6 +2846,152 @@ export default function BlockStreamEditor({
             <span className="drag-ghost-label">{dragState.label}</span>
           </div>
         )}
+
+        {/* Desktop Floating Text Formatting & Hyperlink Popover (Layout blocks only) */}
+        {selectionToolbar && isDesktopFormattingActive() && (() => {
+          const rect = selectionToolbar.rect || { left: 200, top: 200, width: 120, bottom: 224 };
+          const popoverWidth = selectionToolbar.linkMode ? 320 : 210;
+          const centerX = (rect.left || 0) + (rect.width || 0) / 2;
+          const left = Math.min(
+            window.innerWidth - popoverWidth - 12,
+            Math.max(12, centerX - popoverWidth / 2)
+          );
+          const placeBelow = (rect.top || 0) < 76;
+          const top = placeBelow ? (rect.bottom || 0) + 8 : Math.max(12, (rect.top || 0) - 48);
+          const safeHref = selectionToolbar.formats?.href
+            ? sanitizeHyperlinkUrl(selectionToolbar.formats.href)
+            : '';
+
+          return (
+            <div
+              className="selection-format-popover"
+              style={{ left, top }}
+              role="toolbar"
+              aria-label="Text formatting and hyperlink"
+              onMouseDown={(e) => {
+                if (!e.target.closest('input')) e.preventDefault();
+              }}
+            >
+              {selectionToolbar.linkMode ? (
+                <form
+                  className="selection-link-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleApplyHyperlink(selectionToolbar.urlDraft || '');
+                  }}
+                >
+                  <div className="selection-link-row">
+                    <Link2 size={14} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
+                    <input
+                      ref={linkInputRef}
+                      type="text"
+                      className="selection-link-input"
+                      placeholder="Paste or type URL (https://...)"
+                      aria-label="Hyperlink URL"
+                      value={selectionToolbar.urlDraft || ''}
+                      onChange={(e) =>
+                        setSelectionToolbar((prev) =>
+                          prev ? { ...prev, urlDraft: e.target.value, urlError: '' } : null
+                        )
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const { blockUuid, selStart, selEnd } = selectionToolbar;
+                          setSelectionToolbar(null);
+                          requestAnimationFrame(() => {
+                            richBlockRefs.current.get(blockUuid)?.focusRange(selStart, selEnd);
+                          });
+                        }
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="selection-format-btn active"
+                      title="Apply link (Enter)"
+                      aria-label="Apply hyperlink"
+                    >
+                      <Check size={14} />
+                    </button>
+                    {safeHref && (
+                      <>
+                        <a
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="selection-format-btn"
+                          title="Open link in new tab"
+                          aria-label="Open link"
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                        <button
+                          type="button"
+                          className="selection-format-btn danger"
+                          title="Remove link"
+                          aria-label="Remove hyperlink"
+                          onClick={() => handleApplyHyperlink('')}
+                        >
+                          <Unlink size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {selectionToolbar.urlError && (
+                    <div className="selection-link-error" role="alert">
+                      {selectionToolbar.urlError}
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <div className="selection-format-actions">
+                  <button
+                    type="button"
+                    className={`selection-format-btn ${selectionToolbar.formats?.bold ? 'active' : ''}`}
+                    title="Bold (Ctrl/⌘ + B)"
+                    aria-label="Bold"
+                    aria-pressed={Boolean(selectionToolbar.formats?.bold)}
+                    onClick={() => handleToolbarToggleFormat('bold')}
+                  >
+                    <Bold size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`selection-format-btn ${selectionToolbar.formats?.italic ? 'active' : ''}`}
+                    title="Italic (Ctrl/⌘ + I)"
+                    aria-label="Italic"
+                    aria-pressed={Boolean(selectionToolbar.formats?.italic)}
+                    onClick={() => handleToolbarToggleFormat('italic')}
+                  >
+                    <Italic size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`selection-format-btn ${selectionToolbar.formats?.underline ? 'active' : ''}`}
+                    title="Underline (Ctrl/⌘ + U)"
+                    aria-label="Underline"
+                    aria-pressed={Boolean(selectionToolbar.formats?.underline)}
+                    onClick={() => handleToolbarToggleFormat('underline')}
+                  >
+                    <Underline size={14} />
+                  </button>
+                  <span className="selection-format-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={`selection-format-btn link-btn ${safeHref ? 'active' : ''}`}
+                    title="Hyperlink selected text (Ctrl/⌘ + K)"
+                    aria-label={safeHref ? 'Edit hyperlink' : 'Add hyperlink'}
+                    onClick={() => handleOpenLinkPopover(selectionToolbar)}
+                  >
+                    <Link2 size={13} />
+                    <span>{safeHref ? 'Edit link' : 'Link'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Accessible Reorder Announcement */}
         <div className="sr-only" aria-live="polite" aria-atomic="true">

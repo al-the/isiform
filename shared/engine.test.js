@@ -11,7 +11,9 @@ import {
   transitionFieldValidationState,
   buildAndVerifySubmission,
   reconcileQuestions,
+  extractFormTitle,
   extractFormDescription,
+  cloneBlocksForDuplicate,
   buildFormShareMeta,
   injectFormMetaIntoHtml,
 } from './engine.js';
@@ -232,6 +234,50 @@ test('Share meta: buildFormShareMeta & injectFormMetaIntoHtml include title, des
   assert.ok(injected.includes('<meta name="twitter:image" content="https://isiform.dev/isiform-logo.png" />'));
   assert.ok(injected.includes('&lt;2&gt;'));
   assert.ok(!injected.includes('Old OG'));
+});
+
+test('cloneBlocksForDuplicate creates independent blocks with fresh UUIDs, remapped logic, and updated FORM_TITLE payload.text', () => {
+  const triggerGroup = createUuid();
+  const followUpGroup = createUuid();
+  const original = [
+    createBlock('FORM_TITLE', 'TEXT', {
+      text: 'Event RSVP',
+      richRuns: [{ text: 'Event ', bold: true }, { text: 'RSVP' }],
+    }),
+    createBlock('TITLE', 'QUESTION', { text: 'Attending?' }),
+    createBlock('YES_NO', 'YES_NO', { yesLabel: 'Yes', noLabel: 'No' }, { groupUuid: triggerGroup }),
+    createBlock('TITLE', 'QUESTION', { text: 'Dietary notes' }),
+    createBlock('INPUT_TEXT', 'INPUT_TEXT', { placeholder: 'Notes' }, { groupUuid: followUpGroup }),
+    createBlock('CONDITIONAL_LOGIC', 'CONDITIONAL_LOGIC', {
+      logicalOperator: 'AND',
+      conditions: [
+        { id: createUuid(), kind: 'SINGLE', fieldUuid: triggerGroup, operator: 'IS', valueType: 'LITERAL', value: 'Yes' },
+      ],
+      actions: [
+        { id: createUuid(), type: 'SHOW_BLOCKS', showBlocks: [followUpGroup] },
+      ],
+    }),
+  ];
+
+  const cloned = cloneBlocksForDuplicate(original, 'Event RSVP (Copy)');
+  assert.equal(extractFormTitle(cloned), 'Event RSVP (Copy)');
+  assert.equal(cloned[0].payload.text, 'Event RSVP (Copy)');
+  assert.equal(original[0].payload.text, 'Event RSVP');
+  assert.deepEqual(cloned[0].payload.richRuns, [
+    { text: 'Event ', bold: true },
+    { text: 'RSVP (Copy)' },
+  ]);
+
+  const origUuids = new Set(original.flatMap((b) => [b.uuid, b.groupUuid]));
+  cloned.forEach((b) => {
+    assert.equal(origUuids.has(b.uuid), false);
+    assert.equal(origUuids.has(b.groupUuid), false);
+  });
+
+  const clonedTriggerGroup = cloned.find((b) => b.type === 'YES_NO').groupUuid;
+  const clonedFollowUpGroup = cloned.find((b) => b.type === 'INPUT_TEXT').groupUuid;
+  assert.equal(deriveRuntimeState(cloned, { [clonedTriggerGroup]: 'No' }).unitVisibility.get(clonedFollowUpGroup), false);
+  assert.equal(deriveRuntimeState(cloned, { [clonedTriggerGroup]: 'Yes' }).unitVisibility.get(clonedFollowUpGroup), true);
 });
 
 

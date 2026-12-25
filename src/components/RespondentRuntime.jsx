@@ -25,7 +25,56 @@ import {
   COUNTRIES,
   parseEmbedMedia,
 } from '../../shared/engine.js';
+import { sanitizeHyperlinkUrl } from '../../shared/richText.js';
 import { encryptSubmissionPayload } from '../utils/e2ee.js';
+
+function renderTextWithBreaks(text, allowNewline, keyPrefix) {
+  if (!allowNewline || !text.includes('\n')) return text;
+  const parts = text.split('\n');
+  return parts.map((part, idx) => (
+    <React.Fragment key={`${keyPrefix}-${idx}`}>
+      {part}
+      {idx < parts.length - 1 ? <br /> : null}
+    </React.Fragment>
+  ));
+}
+
+function renderFormattedInlineText(runs, fallbackText, allowNewline = false) {
+  const safeRuns =
+    Array.isArray(runs) && runs.length > 0
+      ? runs
+      : fallbackText
+      ? [{ text: fallbackText }]
+      : [];
+  if (safeRuns.length === 0) return null;
+
+  return safeRuns.map((run, idx) => {
+    let content = renderTextWithBreaks(run.text || '', allowNewline, `r-${idx}`);
+    if (run.underline) content = <u>{content}</u>;
+    if (run.italic) content = <em>{content}</em>;
+    if (run.bold) content = <strong>{content}</strong>;
+
+    if (run.href) {
+      const safeHref = sanitizeHyperlinkUrl(run.href);
+      if (safeHref) {
+        const isInternal = safeHref.startsWith('/');
+        return (
+          <a
+            key={idx}
+            href={safeHref}
+            target={isInternal ? undefined : '_blank'}
+            rel={isInternal ? undefined : 'noopener noreferrer'}
+            className="rich-inline-link"
+          >
+            {content}
+          </a>
+        );
+      }
+    }
+
+    return <React.Fragment key={idx}>{content}</React.Fragment>;
+  });
+}
 
 function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId, onChange, onBlur }) {
   const isDrawnValue = typeof value === 'string' && value.startsWith('data:image/');
@@ -518,28 +567,30 @@ export default function RespondentRuntime({
             className="title-h1-input"
             style={{ margin: 0 }}
           >
-            {unit.resolvedText || 'Untitled'}
+            {unit.resolvedText
+              ? renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)
+              : 'Untitled'}
           </h1>
         );
       }
       if (b.type === 'HEADING_1') {
         return (
           <h2 key={b.uuid} style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
-            {unit.resolvedText}
+            {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </h2>
         );
       }
       if (b.type === 'HEADING_2') {
         return (
           <h2 key={b.uuid} style={{ fontSize: 19, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>
-            {unit.resolvedText}
+            {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </h2>
         );
       }
       if (b.type === 'HEADING_3') {
         return (
           <h3 key={b.uuid} style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>
-            {unit.resolvedText}
+            {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </h3>
         );
       }
@@ -547,22 +598,22 @@ export default function RespondentRuntime({
         if (!unit.resolvedText) return null;
         return (
           <p key={b.uuid} style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em' }}>
-            {unit.resolvedText}
+            {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </p>
         );
       }
       if (b.type === 'TEXT') {
         if (!unit.resolvedText) return null;
         return (
-          <p key={b.uuid} style={{ margin: 0, color: 'var(--fg-secondary)', fontSize: 15 }}>
-            {unit.resolvedText}
+          <p key={b.uuid} style={{ margin: 0, color: 'var(--fg-secondary)', fontSize: 15, lineHeight: 1.65 }}>
+            {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, true)}
           </p>
         );
       }
       if (b.type === 'LABEL') {
         return (
           <span key={b.uuid} style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
-            {unit.resolvedText}
+            {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </span>
         );
       }

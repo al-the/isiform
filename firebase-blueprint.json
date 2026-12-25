@@ -74,6 +74,12 @@
           "type": "string",
           "description": "ISO-8601 last publish timestamp or empty string",
           "maxLength": 40
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Optional workspace identifier grouping forms in Notion-style sidebars",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]*$"
         }
       },
       "required": [
@@ -91,6 +97,48 @@
         "createdAt",
         "updatedAt",
         "publishedAt"
+      ]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "An owner-private Notion-style workspace grouping forms.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable workspace identifier matching document ID",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the workspace owner",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the workspace",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 last update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "createdAt",
+        "updatedAt"
       ]
     },
     "Submission": {
@@ -256,6 +304,10 @@
     "/forms/{formId}": {
       "schema": "Form",
       "description": "Owner-private form documents containing draft and published 1D block streams"
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": "Workspace",
+      "description": "Owner-private Notion-style workspaces for organizing forms"
     },
     "/submissions/{submissionId}": {
       "schema": "Submission",
