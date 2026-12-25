@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-25 | Fix | **Header Navigation Flow Fix** — Placed the Share tab directly after Responses in the center navigation flow, keeping all form view tabs together while reserving the right header zone for Save and Publish actions. | @al-the | main |
 | 2026-12-25 | Feature | **Live Browser Response Notifications** — Form creators can now turn on instant browser notifications to get alerted the moment a new respondent submission arrives, with one-click navigation directly to the response in your workspace. | @al-the | main |
 | 2026-12-25 | UI | **Purpose-Grouped Desktop Header Navigation** — Reorganized the desktop workspace top bar by purpose: form views (Draft, Preview, Settings, Responses) are centered for easy navigation, and primary form actions (Save, Share, Publish) sit neatly on the right with balanced spacing. | @al-the | main |
 | 2026-12-25 | Security | **Zero-Knowledge Encrypted File Uploads** — Files uploaded on end-to-end encrypted forms are now locked inside the respondent's browser before upload and stored anonymously with hidden filenames and file types, so neither our servers nor storage ever see the key or original file. Form owners decrypt files locally on click to preview images and PDFs safely or download the original copy. | @al-the | main |

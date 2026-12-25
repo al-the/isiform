@@ -1559,6 +1559,14 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
               <span className="nav-count tabular-nums">{formSubmissions.length}</span>
             )}
           </button>
+          <button
+            type="button"
+            id="tab-share"
+            className={`nav-link ${activeTab === 'share' ? 'active' : ''}`}
+            onClick={() => setActiveTab('share')}
+          >
+            Share
+          </button>
         </nav>
 
         <div className="topbar-zone-right">
@@ -1570,15 +1578,6 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             onClick={handleSaveDraft}
           >
             {busyAction === 'save' ? 'Saving...' : 'Save'}
-          </button>
-
-          <button
-            type="button"
-            id="tab-share"
-            className={`nav-link desktop-only ${activeTab === 'share' ? 'active' : ''}`}
-            onClick={() => setActiveTab('share')}
-          >
-            Share
           </button>
 
           <button
