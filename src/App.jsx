@@ -459,9 +459,32 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
   const [workingForm, setWorkingForm] = useState(() => makeUnsavedWorkingForm());
   const [activeTab, setActiveTab] = useState('editor'); // 'editor' | 'preview' | 'submissions' | 'share' | 'settings' | 'templates'
   const [busyAction, setBusyAction] = useState('');
+  const [notificationPermission, setNotificationPermission] = useState(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return window.Notification.permission || 'default';
+  });
+  const [browserNotificationsEnabled, setBrowserNotificationsEnabled] = useState(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return false;
+    try {
+      const saved = window.localStorage.getItem('isiform_browser_notifications_v1');
+      if (saved === 'off') return false;
+      if (saved === 'on') return window.Notification.permission === 'granted';
+      return window.Notification.permission === 'granted';
+    } catch {
+      return window.Notification.permission === 'granted';
+    }
+  });
 
   const latestWorkingFormRef = useRef(workingForm);
   latestWorkingFormRef.current = workingForm;
+  const cloudFormsRef = useRef(cloudForms);
+  cloudFormsRef.current = cloudForms;
+  const browserNotificationsEnabledRef = useRef(browserNotificationsEnabled);
+  browserNotificationsEnabledRef.current = browserNotificationsEnabled;
+  const submissionsHydratedRef = useRef(false);
+  const seenSubmissionIdsRef = useRef(new Set());
+  const selectCloudFormRef = useRef(null);
+  const showToastRef = useRef(null);
   const historyRef = useRef({
     formId: workingForm.id,
     past: [],
@@ -518,6 +541,63 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     setToastMsg(msg);
     setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 3200);
   };
+  showToastRef.current = showToast;
+
+  const handleToggleBrowserNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      setBrowserNotificationsEnabled(false);
+      showToast('Browser notifications are not supported in this browser.');
+      return;
+    }
+
+    const currentPerm = window.Notification.permission;
+    setNotificationPermission(currentPerm);
+
+    if (browserNotificationsEnabled && currentPerm === 'granted') {
+      setBrowserNotificationsEnabled(false);
+      try {
+        window.localStorage.setItem('isiform_browser_notifications_v1', 'off');
+      } catch {
+        // Ignore storage errors
+      }
+      showToast('Browser response alerts paused');
+      return;
+    }
+
+    if (currentPerm === 'denied') {
+      setBrowserNotificationsEnabled(false);
+      showToast('Notifications are blocked in your browser site settings.');
+      return;
+    }
+
+    let nextPerm = currentPerm;
+    if (currentPerm === 'default') {
+      try {
+        nextPerm = await window.Notification.requestPermission();
+      } catch {
+        nextPerm = window.Notification.permission || 'denied';
+      }
+      setNotificationPermission(nextPerm);
+    }
+
+    if (nextPerm === 'granted') {
+      setBrowserNotificationsEnabled(true);
+      try {
+        window.localStorage.setItem('isiform_browser_notifications_v1', 'on');
+      } catch {
+        // Ignore storage errors
+      }
+      showToast('Live browser alerts enabled for new responses');
+    } else {
+      setBrowserNotificationsEnabled(false);
+      showToast(
+        isEmbeddedIframe()
+          ? 'Open in a full browser tab to allow browser notifications.'
+          : 'Browser notification permission was not granted.'
+      );
+    }
+  };
 
   useEffect(() => {
     let unsubForms = null;
@@ -538,6 +618,8 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
     const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
       cleanup();
+      submissionsHydratedRef.current = false;
+      seenSubmissionIdsRef.current.clear();
       setUser(currentUser);
 
       if (!currentUser) {
@@ -575,13 +657,71 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       unsubSubs = onSnapshot(
         query(collection(db, 'submissions'), where('ownerId', '==', currentUser.uid)),
         (snap) => {
-          setCloudSubmissions(
-            snap.docs
-              .map((d) => d.data())
-              .sort((a, b) =>
-                String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''))
-              )
-          );
+          const allSubs = snap.docs
+            .map((d) => d.data())
+            .sort((a, b) =>
+              String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''))
+            );
+          setCloudSubmissions(allSubs);
+
+          if (!submissionsHydratedRef.current) {
+            snap.docs.forEach((d) => seenSubmissionIdsRef.current.add(d.id));
+            submissionsHydratedRef.current = true;
+            return;
+          }
+
+          const newlyAdded = [];
+          snap.docChanges().forEach((change) => {
+            if (change.type === 'added' && !seenSubmissionIdsRef.current.has(change.doc.id)) {
+              seenSubmissionIdsRef.current.add(change.doc.id);
+              newlyAdded.push(change.doc.data());
+            }
+          });
+
+          if (newlyAdded.length === 0) return;
+
+          newlyAdded.forEach((sub) => {
+            const matchedForm = cloudFormsRef.current.find((f) => f.id === sub.formId);
+            const formTitle =
+              matchedForm?.title ||
+              (latestWorkingFormRef.current?.id === sub.formId
+                ? latestWorkingFormRef.current?.title
+                : '') ||
+              'Your form';
+
+            showToastRef.current?.(`New response · ${formTitle}`);
+
+            if (
+              browserNotificationsEnabledRef.current &&
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              window.Notification.permission === 'granted'
+            ) {
+              try {
+                const notif = new window.Notification(`New response · ${formTitle}`, {
+                  body: `Reference ${sub.id || 'recorded'} just arrived. Click to view responses.`,
+                  icon: '/favicon.ico',
+                  tag: `isiform-sub-${sub.id || Date.now()}`,
+                });
+                notif.onclick = () => {
+                  try {
+                    window.focus();
+                  } catch {
+                    // Ignore focus errors
+                  }
+                  const targetForm = cloudFormsRef.current.find((f) => f.id === sub.formId);
+                  if (targetForm && latestWorkingFormRef.current?.id !== targetForm.id) {
+                    selectCloudFormRef.current?.(targetForm);
+                  }
+                  setShowLanding(false);
+                  setActiveTab('submissions');
+                  notif.close();
+                };
+              } catch {
+                // Ignore Notification constructor errors in restricted contexts
+              }
+            }
+          });
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'submissions')
       );
@@ -634,6 +774,20 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     });
     setDrawerOpen(false);
   };
+  selectCloudFormRef.current = selectCloudForm;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return undefined;
+    const syncPerm = () => {
+      const perm = window.Notification.permission || 'default';
+      setNotificationPermission(perm);
+      if (perm !== 'granted') {
+        setBrowserNotificationsEnabled(false);
+      }
+    };
+    window.addEventListener('focus', syncPerm);
+    return () => window.removeEventListener('focus', syncPerm);
+  }, []);
 
   const handleBlocksChange = useCallback((nextBlocks, options = {}) => {
     const current = latestWorkingFormRef.current;
@@ -1388,25 +1542,6 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
           </button>
           <button
             type="button"
-            id="tab-submissions"
-            className={`nav-link ${activeTab === 'submissions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('submissions')}
-          >
-            <span>Responses</span>
-            {formSubmissions.length > 0 && (
-              <span className="nav-count">{formSubmissions.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            id="tab-share"
-            className={`nav-link ${activeTab === 'share' ? 'active' : ''}`}
-            onClick={() => setActiveTab('share')}
-          >
-            Share
-          </button>
-          <button
-            type="button"
             id="tab-settings"
             className={`nav-link ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => setActiveTab('settings')}
@@ -1415,28 +1550,18 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
           </button>
           <button
             type="button"
-            id="tab-templates"
-            className={`nav-link ${activeTab === 'templates' ? 'active' : ''}`}
-            onClick={() => setActiveTab('templates')}
+            id="tab-submissions"
+            className={`nav-link ${activeTab === 'submissions' ? 'active' : ''}`}
+            onClick={() => setActiveTab('submissions')}
           >
-            Templates
+            <span>Responses</span>
+            {formSubmissions.length > 0 && (
+              <span className="nav-count tabular-nums">{formSubmissions.length}</span>
+            )}
           </button>
         </nav>
 
         <div className="topbar-zone-right">
-          {workingForm.status === 'PUBLISHED' && isPersistedInList && (
-            <a
-              href={`/r/${workingForm.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="icon-btn desktop-only"
-              title="Open live form"
-              aria-label="Open live form"
-            >
-              <ExternalLink size={16} />
-            </a>
-          )}
-
           <button
             type="button"
             id="btn-save-draft"
@@ -1449,6 +1574,15 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
           <button
             type="button"
+            id="tab-share"
+            className={`nav-link desktop-only ${activeTab === 'share' ? 'active' : ''}`}
+            onClick={() => setActiveTab('share')}
+          >
+            Share
+          </button>
+
+          <button
+            type="button"
             id="btn-publish-form"
             className="btn btn-primary mobile-compact-cta"
             disabled={busyAction !== ''}
@@ -1456,6 +1590,19 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
           >
             {busyAction === 'publish' ? 'Publishing...' : 'Publish'}
           </button>
+
+          {workingForm.status === 'PUBLISHED' && isPersistedInList && (
+            <a
+              href={`/r/${workingForm.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="icon-btn desktop-only"
+              title="Open live form"
+              aria-label="Open live form"
+            >
+              <ExternalLink size={16} />
+            </a>
+          )}
         </div>
       </header>
 
@@ -1556,6 +1703,9 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             submissions={formSubmissions}
             onDeleteSubmission={handleDeleteSubmission}
             onUpdateWorkflowStatus={handleUpdateWorkflowStatus}
+            browserNotificationsEnabled={browserNotificationsEnabled}
+            notificationPermission={notificationPermission}
+            onToggleBrowserNotifications={handleToggleBrowserNotifications}
           />
         )}
 
@@ -1580,6 +1730,9 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             onToggleWebhook={handleToggleWebhook}
             onDeleteWebhook={handleDeleteWebhook}
             onTestWebhook={handleTestWebhook}
+            browserNotificationsEnabled={browserNotificationsEnabled}
+            notificationPermission={notificationPermission}
+            onToggleBrowserNotifications={handleToggleBrowserNotifications}
           />
         )}
 

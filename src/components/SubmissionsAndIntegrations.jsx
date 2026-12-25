@@ -12,6 +12,8 @@ import {
   KeyRound,
   Eye,
   X,
+  Bell,
+  BellOff,
 } from 'lucide-react';
 import { createShortId } from '../../shared/engine.js';
 import {
@@ -80,6 +82,9 @@ export function SubmissionsPanel({
   submissions,
   onDeleteSubmission,
   onUpdateWorkflowStatus,
+  browserNotificationsEnabled,
+  notificationPermission,
+  onToggleBrowserNotifications,
 }) {
   const [selectedSub, setSelectedSub] = useState(null);
   const [secretKeyInput, setSecretKeyInput] = useState('');
@@ -298,14 +303,44 @@ export function SubmissionsPanel({
               {submissions.length} {submissions.length === 1 ? 'submission' : 'submissions'} · keyed by stable <code className="kbd-hint">questionId</code>
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={submissions.length === 0}
-            onClick={exportCsv}
-          >
-            <Download size={14} /> Export CSV
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {onToggleBrowserNotifications && notificationPermission !== 'unsupported' && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={onToggleBrowserNotifications}
+                title={
+                  notificationPermission === 'denied'
+                    ? 'Notifications are blocked in your browser settings'
+                    : browserNotificationsEnabled && notificationPermission === 'granted'
+                    ? 'Pause live browser notifications for new responses'
+                    : 'Get a browser notification when a new response arrives'
+                }
+              >
+                {browserNotificationsEnabled && notificationPermission === 'granted' ? (
+                  <>
+                    <Bell size={14} color="var(--success)" /> Alerts on
+                  </>
+                ) : notificationPermission === 'denied' ? (
+                  <>
+                    <BellOff size={14} /> Alerts blocked
+                  </>
+                ) : (
+                  <>
+                    <Bell size={14} /> Browser alerts
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={submissions.length === 0}
+              onClick={exportCsv}
+            >
+              <Download size={14} /> Export CSV
+            </button>
+          </div>
         </div>
 
         {downloadError && (
@@ -906,6 +941,9 @@ export function SettingsAndWebhooksPanel({
   onToggleWebhook,
   onDeleteWebhook,
   onTestWebhook,
+  browserNotificationsEnabled,
+  notificationPermission,
+  onToggleBrowserNotifications,
 }) {
   const [generatedSecretKey, setGeneratedSecretKey] = useState('');
   const [whUrl, setWhUrl] = useState('');
@@ -1044,6 +1082,23 @@ export function SettingsAndWebhooksPanel({
             />
             Enable public status tracker page (/track/sub_...)
           </label>
+          {onToggleBrowserNotifications && notificationPermission !== 'unsupported' && (
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={Boolean(browserNotificationsEnabled && notificationPermission === 'granted')}
+                onChange={() => onToggleBrowserNotifications()}
+              />
+              <span>
+                Send a browser notification when a new response arrives
+                {notificationPermission === 'denied' ? (
+                  <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
+                    (blocked in browser settings)
+                  </span>
+                ) : null}
+              </span>
+            </label>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginTop: 6 }}>
