@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2026-12-25 | Security | **Zero-Knowledge Encrypted File Uploads** — Files uploaded on end-to-end encrypted forms are now locked inside the respondent's browser before upload and stored anonymously with hidden filenames and file types, so neither our servers nor storage ever see the key or original file. Form owners decrypt files locally on click to preview images and PDFs safely or download the original copy. | @al-the | main |
 | 2026-12-25 | Docs | **Updated README & User Guide** — Refreshed `README.md` and `GUIDE.md` to document multi-workspace management, sidebar Suspend/Resume, independent form duplication, Reach your respondents, and desktop-only undo/redo and layout formatting shortcuts. | @al-the | main |
 | 2026-12-25 | UI | **Reach Your Respondents Link in Workspace Sidebar** — Renamed the sidebar services shortcut to Reach your respondents (`isiform.malim.my/services`) for clearer respondent outreach access. | @al-the | main |
 | 2026-12-25 | Fix | **Reliable Sidebar Suspend/Resume & Independent Form Duplication** — Fixed the sidebar unpublish token error by switching live forms to a direct Suspend/Resume toggle, and fixed form duplication so saved drafts and published forms always create a separate new draft copy. | @al-the | main |

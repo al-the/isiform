@@ -99,6 +99,7 @@ async function proxyApiRequest(request, env) {
 }
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB hard cap
+const MAX_ENCRYPTED_UPLOAD_BYTES = MAX_UPLOAD_BYTES + 1024; // Allow small AES-GCM tag/overhead for 10 MB plaintext files
 const FORM_ID_RE = /^[a-zA-Z0-9_-]{3,40}$/;
 const FILE_KEY_RE = /^uploads\/([a-zA-Z0-9_-]{3,40})\/([a-f0-9-]{36})\/([^/]+)$/i;
 
@@ -162,6 +163,10 @@ async function handleFileUpload(request, env, formId) {
     return jsonResponse({ error: 'Invalid upload payload.' }, 400);
   }
 
+  const isEncryptedUpload =
+    formData.get('encrypted') === '1' || formData.get('encrypted') === 'true';
+  const maxBytes = isEncryptedUpload ? MAX_ENCRYPTED_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+
   const file = formData.get('file');
   if (!file || typeof file === 'string' || typeof file.stream !== 'function') {
     return jsonResponse({ error: 'Missing file field.' }, 400);
@@ -169,36 +174,54 @@ async function handleFileUpload(request, env, formId) {
   if (file.size <= 0) {
     return jsonResponse({ error: 'Cannot upload an empty file.' }, 400);
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
+  if (file.size > maxBytes) {
     return jsonResponse({ error: 'File exceeds the 10 MB upload limit.' }, 413);
   }
 
-  const safeName = sanitizeFileName(file.name);
-  const contentType = file.type || 'application/octet-stream';
-  const key = `uploads/${formId}/${crypto.randomUUID()}/${safeName}`;
+  const objectId = crypto.randomUUID();
+  const safeName = isEncryptedUpload ? `${objectId}.enc` : sanitizeFileName(file.name);
+  const contentType = isEncryptedUpload
+    ? 'application/octet-stream'
+    : file.type || 'application/octet-stream';
+  const key = `uploads/${formId}/${objectId}/${safeName}`;
+
+  const customMetadata = isEncryptedUpload
+    ? {
+        formId,
+        encrypted: 'true',
+      }
+    : {
+        formId,
+        originalName: safeName,
+      };
 
   try {
     await env.ATTACHMENTS.put(key, file.stream(), {
       httpMetadata: {
         contentType,
       },
-      customMetadata: {
-        formId,
-        originalName: safeName,
-      },
+      customMetadata,
     });
   } catch {
     return jsonResponse({ error: 'Failed to store uploaded file.' }, 500);
   }
 
   return jsonResponse(
-    {
-      ok: true,
-      key,
-      name: safeName,
-      size: file.size,
-      type: contentType,
-    },
+    isEncryptedUpload
+      ? {
+          ok: true,
+          key,
+          encrypted: true,
+          size: file.size,
+          type: 'application/octet-stream',
+        }
+      : {
+          ok: true,
+          key,
+          name: safeName,
+          size: file.size,
+          type: contentType,
+        },
     201
   );
 }
@@ -253,16 +276,28 @@ async function handleFileDownload(request, env) {
     return jsonResponse({ error: 'File not found.' }, 404);
   }
 
-  const originalName = sanitizeFileName(object.customMetadata?.originalName || match[3]);
-  const asciiName = originalName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  const encodedName = encodeURIComponent(originalName);
+  const isEncryptedObject =
+    object.customMetadata?.encrypted === 'true' || match[3].toLowerCase().endsWith('.enc');
+  const downloadName = isEncryptedObject
+    ? `${match[2]}.enc`
+    : sanitizeFileName(object.customMetadata?.originalName || match[3]);
+  const asciiName = downloadName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encodedName = encodeURIComponent(downloadName);
 
   const headers = new Headers();
-  headers.set('Content-Type', object.httpMetadata?.contentType || 'application/octet-stream');
+  headers.set(
+    'Content-Type',
+    isEncryptedObject
+      ? 'application/octet-stream'
+      : object.httpMetadata?.contentType || 'application/octet-stream'
+  );
   headers.set(
     'Content-Disposition',
     `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`
   );
+  if (isEncryptedObject) {
+    headers.set('X-Isiform-Encrypted', '1');
+  }
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Cache-Control', 'private, no-store');
 
@@ -322,6 +357,9 @@ function formatEmailAnswerValueHtml(val) {
   }
   if (typeof val === 'string' && val.startsWith('data:image/')) {
     return '<span style="display:inline-block;padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#ffffff;color:#334155;font-size:13px;font-style:italic;">Signed (image captured)</span>';
+  }
+  if (typeof val === 'object' && !Array.isArray(val) && val.__isiformEncryptedFile) {
+    return '<span style="color:#0f172a;font-weight:500;">&#128274; Encrypted file attachment</span>';
   }
   if (typeof val === 'object' && !Array.isArray(val) && val.__isiformFile) {
     const name = escapeHtml(val.name || 'attachment');
@@ -383,6 +421,9 @@ function formatEmailAnswerValueHtml(val) {
 function formatPlainAnswerValue(val) {
   if (val === undefined || val === null || val === '') return '—';
   if (typeof val === 'string' && val.startsWith('data:image/')) return '[Signed — image captured]';
+  if (typeof val === 'object' && !Array.isArray(val) && val.__isiformEncryptedFile) {
+    return '[Encrypted file attachment]';
+  }
   if (typeof val === 'object' && !Array.isArray(val) && val.__isiformFile) {
     const kb = typeof val.size === 'number' && val.size > 0 ? ` (${Math.max(1, Math.round(val.size / 1024))} KB)` : '';
     return `${val.name || 'attachment'}${kb}`;

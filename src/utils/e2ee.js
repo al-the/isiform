@@ -186,3 +186,145 @@ export async function decryptSubmissionPayload(secretKeyString, envelope) {
 
   return JSON.parse(new TextDecoder().decode(plainBuffer));
 }
+
+// =============================================================================
+// Client-side File Attachment E2EE (FILE_E2EE_V1: AES-256-GCM per-file key)
+// =============================================================================
+
+export const FILE_E2EE_VERSION = 'FILE_E2EE_V1';
+export const FILE_E2EE_ALGORITHM = 'AES-256-GCM';
+
+export const SAFE_PREVIEW_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
+
+export function normalizeMimeType(rawType) {
+  return String(rawType || '').split(';')[0].trim().toLowerCase();
+}
+
+export function isSafePreviewMimeType(rawType) {
+  return SAFE_PREVIEW_MIME_TYPES.has(normalizeMimeType(rawType));
+}
+
+export function isEncryptedFileAttachment(val) {
+  return Boolean(
+    val &&
+      typeof val === 'object' &&
+      val.__isiformEncryptedFile === true &&
+      typeof val.key === 'string' &&
+      typeof val.aesKeyB64 === 'string' &&
+      typeof val.ivB64 === 'string'
+  );
+}
+
+function buildFileAad(version, formId, algorithm) {
+  return new TextEncoder().encode(`${version}|${String(formId || '')}|${algorithm}`);
+}
+
+export async function encryptFileBuffer(plainBuffer, { formId, fileName, fileType } = {}) {
+  const c = getCryptoSubtle();
+  if (!plainBuffer || typeof plainBuffer.byteLength !== 'number') {
+    throw new Error('Invalid file buffer.');
+  }
+  const aesKey = await c.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  );
+  const rawKeyBytes = new Uint8Array(await c.subtle.exportKey('raw', aesKey));
+  const ivBytes = c.getRandomValues(new Uint8Array(12));
+  const version = FILE_E2EE_VERSION;
+  const algorithm = FILE_E2EE_ALGORITHM;
+  const additionalData = buildFileAad(version, formId, algorithm);
+
+  const encryptedBuffer = await c.subtle.encrypt(
+    { name: 'AES-GCM', iv: ivBytes, additionalData },
+    aesKey,
+    plainBuffer
+  );
+
+  const safeType = normalizeMimeType(fileType) || 'application/octet-stream';
+  const encryptedBlob = new Blob([encryptedBuffer], { type: 'application/octet-stream' });
+
+  return {
+    encryptedBuffer,
+    encryptedBlob,
+    metadata: {
+      __isiformEncryptedFile: true,
+      version,
+      algorithm,
+      aesKeyB64: bytesToBase64(rawKeyBytes),
+      ivB64: bytesToBase64(ivBytes),
+      name: String(fileName || 'attachment'),
+      type: safeType,
+      size: plainBuffer.byteLength,
+      encryptedSize: encryptedBuffer.byteLength,
+    },
+  };
+}
+
+export async function decryptFileBuffer(encryptedBuffer, fileDescriptor, formId) {
+  const c = getCryptoSubtle();
+  if (!isEncryptedFileAttachment(fileDescriptor)) {
+    throw new Error('Invalid encrypted file descriptor.');
+  }
+  if (fileDescriptor.version && fileDescriptor.version !== FILE_E2EE_VERSION) {
+    throw new Error('Unsupported encrypted file format.');
+  }
+  const rawKeyBytes = base64ToBytes(fileDescriptor.aesKeyB64);
+  if (rawKeyBytes.byteLength !== 32) {
+    throw new Error('Invalid file encryption key length.');
+  }
+  const ivBytes = base64ToBytes(fileDescriptor.ivB64);
+  if (ivBytes.byteLength !== 12) {
+    throw new Error('Invalid file encryption IV length.');
+  }
+  const algorithm = fileDescriptor.algorithm || FILE_E2EE_ALGORITHM;
+  const aesKey = await c.subtle.importKey(
+    'raw',
+    rawKeyBytes,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+  const additionalData = buildFileAad(FILE_E2EE_VERSION, formId, algorithm);
+
+  return c.subtle.decrypt(
+    { name: 'AES-GCM', iv: ivBytes, additionalData },
+    aesKey,
+    encryptedBuffer
+  );
+}
+
+export function createDecryptedFileBlob(plainBuffer, rawMimeType) {
+  const normalized = normalizeMimeType(rawMimeType);
+  const blobType = isSafePreviewMimeType(normalized)
+    ? normalized
+    : 'application/octet-stream';
+  return new Blob([plainBuffer], { type: blobType });
+}
+
+export function redactEncryptedFileKeysForDisplay(value) {
+  if (Array.isArray(value)) {
+    return value.map(redactEncryptedFileKeysForDisplay);
+  }
+  if (value && typeof value === 'object') {
+    if (value.__isiformEncryptedFile === true) {
+      return {
+        ...value,
+        aesKeyB64: value.aesKeyB64 ? '[redacted in view]' : '',
+      };
+    }
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactEncryptedFileKeysForDisplay(v);
+    }
+    return out;
+  }
+  return value;
+}
+

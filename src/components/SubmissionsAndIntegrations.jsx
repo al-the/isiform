@@ -10,9 +10,20 @@ import {
   Lock,
   Unlock,
   KeyRound,
+  Eye,
+  X,
 } from 'lucide-react';
 import { createShortId } from '../../shared/engine.js';
-import { generateFormKeypair, decryptSubmissionPayload } from '../utils/e2ee.js';
+import {
+  generateFormKeypair,
+  decryptSubmissionPayload,
+  decryptFileBuffer,
+  createDecryptedFileBlob,
+  isEncryptedFileAttachment,
+  isSafePreviewMimeType,
+  normalizeMimeType,
+  redactEncryptedFileKeysForDisplay,
+} from '../utils/e2ee.js';
 import { auth } from '../firebase.js';
 import { AiPluginPanel } from './AiPluginPanel.jsx';
 
@@ -20,10 +31,16 @@ function isFileAttachment(val) {
   return Boolean(val && typeof val === 'object' && val.__isiformFile && typeof val.key === 'string');
 }
 
+function formatSizeKb(bytes) {
+  if (typeof bytes !== 'number' || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 function formatFileLabel(val) {
   const name = val?.name || 'attachment';
-  const kb = typeof val?.size === 'number' && val.size > 0 ? Math.max(1, Math.round(val.size / 1024)) : null;
-  return kb ? `${name} (${kb} KB)` : name;
+  const sizeLabel = formatSizeKb(val?.size);
+  return sizeLabel ? `${name} (${sizeLabel})` : name;
 }
 
 function parseSafe(jsonStr, fallback) {
@@ -122,38 +139,114 @@ export function SubmissionsPanel({
   };
 
   const [downloadingKey, setDownloadingKey] = useState('');
+  const [downloadAction, setDownloadAction] = useState('');
   const [downloadError, setDownloadError] = useState('');
+  const [previewFile, setPreviewFile] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewFile?.url) {
+        URL.revokeObjectURL(previewFile.url);
+      }
+    };
+  }, [previewFile]);
+
+  useEffect(() => {
+    if (!previewFile) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setPreviewFile(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewFile]);
+
+  useEffect(() => {
+    if (!secretKeyInput.trim()) {
+      setPreviewFile(null);
+    }
+  }, [secretKeyInput]);
+
+  const fetchProtectedFileResponse = async (fileKey) => {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error('Please sign in again to download attachments.');
+    const resp = await fetch(`/api/files?key=${encodeURIComponent(fileKey)}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData?.error || 'Could not download file.');
+    }
+    return resp;
+  };
+
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'attachment';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const downloadAttachment = async (fileObj) => {
     if (!isFileAttachment(fileObj)) return;
     setDownloadError('');
     setDownloadingKey(fileObj.key);
+    setDownloadAction('download');
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) throw new Error('Please sign in again to download attachments.');
-      const resp = await fetch(`/api/files?key=${encodeURIComponent(fileObj.key)}`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error(errData?.error || 'Could not download file.');
-      }
+      const resp = await fetchProtectedFileResponse(fileObj.key);
       const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileObj.name || 'attachment';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      triggerBlobDownload(blob, fileObj.name || 'attachment');
     } catch (err) {
       setDownloadError(err?.message || 'Could not download file.');
     } finally {
       setDownloadingKey('');
+      setDownloadAction('');
+    }
+  };
+
+  const openEncryptedAttachment = async (fileObj, mode = 'download') => {
+    if (!isEncryptedFileAttachment(fileObj)) return;
+    setDownloadError('');
+    setDownloadingKey(fileObj.key);
+    setDownloadAction(mode);
+    try {
+      const resp = await fetchProtectedFileResponse(fileObj.key);
+      const encryptedBuffer = await resp.arrayBuffer();
+      let plainBuffer;
+      try {
+        plainBuffer = await decryptFileBuffer(encryptedBuffer, fileObj, form.id);
+      } catch {
+        throw new Error(
+          'Could not decrypt this attachment locally. The file may be corrupted or the key does not match this form.'
+        );
+      }
+      const mimeType = normalizeMimeType(fileObj.type) || 'application/octet-stream';
+      const blob = createDecryptedFileBlob(plainBuffer, mimeType);
+      const fileName = fileObj.name || 'attachment';
+
+      if (mode === 'preview' && isSafePreviewMimeType(mimeType)) {
+        const url = URL.createObjectURL(blob);
+        setPreviewFile({
+          url,
+          name: fileName,
+          type: mimeType,
+          size: fileObj.size || plainBuffer.byteLength,
+          blob,
+        });
+      } else {
+        triggerBlobDownload(blob, fileName);
+      }
+    } catch (err) {
+      setDownloadError(err?.message || 'Could not decrypt attachment.');
+    } finally {
+      setDownloadingKey('');
+      setDownloadAction('');
     }
   };
 
@@ -178,7 +271,7 @@ export function SubmissionsPanel({
           if (rowData.encrypted) return '[ENCRYPTED]';
           const val = byQid.get(q.id);
           if (val === undefined || val === null) return '';
-          if (isFileAttachment(val)) return formatFileLabel(val);
+          if (isFileAttachment(val) || isEncryptedFileAttachment(val)) return formatFileLabel(val);
           return typeof val === 'object' ? JSON.stringify(val) : String(val);
         }),
       ];
@@ -379,6 +472,50 @@ export function SubmissionsPanel({
                             </td>
                           );
                         }
+                        if (isEncryptedFileAttachment(ans)) {
+                          const isBusy = downloadingKey === ans.key;
+                          const canPreview = isSafePreviewMimeType(ans.type);
+                          const sizeText = formatSizeKb(ans.size);
+                          return (
+                            <td key={q.id}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <Lock size={12} color="var(--success)" style={{ flexShrink: 0 }} />
+                                  <span style={{ fontWeight: 500, wordBreak: 'break-word' }}>{ans.name}</span>
+                                  {sizeText && (
+                                    <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                                      · {sizeText}
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                                  {canPreview && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEncryptedAttachment(ans, 'preview')}
+                                      disabled={isBusy}
+                                      className="btn btn-ghost btn-xs"
+                                      style={{ padding: '2px 6px', height: 'auto', minHeight: 26, gap: 4 }}
+                                    >
+                                      <Eye size={12} />
+                                      <span>{isBusy && downloadAction === 'preview' ? 'Decrypting…' : 'Preview'}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => openEncryptedAttachment(ans, 'download')}
+                                    disabled={isBusy}
+                                    className="btn btn-ghost btn-xs"
+                                    style={{ padding: '2px 6px', height: 'auto', minHeight: 26, gap: 4 }}
+                                  >
+                                    <Download size={12} />
+                                    <span>{isBusy && downloadAction === 'download' ? 'Decrypting…' : 'Download'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </td>
+                          );
+                        }
                         if (isFileAttachment(ans)) {
                           const isDownloading = downloadingKey === ans.key;
                           return (
@@ -476,13 +613,130 @@ export function SubmissionsPanel({
               {
                 id: selectedSub.id,
                 submittedAt: selectedSub.submittedAt,
-                responses: decryptedBySubId[selectedSub.id] || parseSafe(selectedSub.responsesJson, []),
+                responses: redactEncryptedFileKeysForDisplay(
+                  decryptedBySubId[selectedSub.id] || parseSafe(selectedSub.responsesJson, [])
+                ),
                 metadata: parseSafe(selectedSub.hiddenFieldsJson, {}),
               },
               null,
               2
             )}
           </pre>
+        </div>
+      )}
+
+      {previewFile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${previewFile.name}`}
+          onClick={() => setPreviewFile(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1200,
+            background: 'rgba(15, 23, 42, 0.56)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 920,
+              maxHeight: '90vh',
+              background: 'var(--bg)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-lg)',
+              boxShadow: 'var(--shadow-prism-soft)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '14px 18px',
+                borderBottom: '1px solid var(--border)',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--fg)', wordBreak: 'break-word' }}>
+                  {previewFile.name}
+                </div>
+                <div className="tabular-nums" style={{ fontSize: 12, color: 'var(--fg-muted)', marginTop: 2 }}>
+                  {formatSizeKb(previewFile.size)}
+                  {formatSizeKb(previewFile.size) ? ' · ' : ''}
+                  Decrypted locally in your browser
+                </div>
+              </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-xs"
+                  onClick={() => triggerBlobDownload(previewFile.blob, previewFile.name)}
+                >
+                  <Download size={13} /> Download
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Close preview"
+                  title="Close preview"
+                  onClick={() => setPreviewFile(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div
+              style={{
+                flex: 1,
+                overflow: 'auto',
+                background: 'var(--bg-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 16,
+                minHeight: 320,
+              }}
+            >
+              {previewFile.type === 'application/pdf' ? (
+                <iframe
+                  src={previewFile.url}
+                  title={previewFile.name}
+                  style={{
+                    width: '100%',
+                    height: '72vh',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-sm)',
+                    background: '#fff',
+                  }}
+                />
+              ) : (
+                <img
+                  src={previewFile.url}
+                  alt={previewFile.name}
+                  referrerPolicy="no-referrer"
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: '72vh',
+                    objectFit: 'contain',
+                    borderRadius: 'var(--radius-sm)',
+                    display: 'block',
+                  }}
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -715,7 +969,7 @@ export function SettingsAndWebhooksPanel({
               <KeyRound size={17} /> End-to-End Encrypted Storage Mode
             </h2>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
-              Respondent browsers encrypt answers locally with an asymmetric ECDH P-256 public key before submission. Only your downloaded secret key can decrypt responses.
+              Respondent browsers encrypt answers and file attachments locally (ECDH P-256 + per-file AES-256-GCM) before submission. Uploaded files are stored anonymously as <code className="kbd-hint">.enc</code> blobs, and only your downloaded secret key can decrypt responses and files.
             </p>
           </div>
 

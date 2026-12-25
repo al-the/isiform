@@ -26,7 +26,11 @@ import {
   parseEmbedMedia,
 } from '../../shared/engine.js';
 import { sanitizeHyperlinkUrl } from '../../shared/richText.js';
-import { encryptSubmissionPayload } from '../utils/e2ee.js';
+import {
+  encryptSubmissionPayload,
+  encryptFileBuffer,
+  isEncryptedFileAttachment,
+} from '../utils/e2ee.js';
 
 function renderTextWithBreaks(text, allowNewline, keyPrefix) {
   if (!allowNewline || !text.includes('\n')) return text;
@@ -463,9 +467,22 @@ export default function RespondentRuntime({
           const recipient = answers[emailQ.fields[0].uuid].trim();
           const items = resolvedQuestions.map((q) => {
             const fUuid = q.fields?.[0]?.uuid;
+            const rawVal = fUuid ? answers[fUuid] ?? null : null;
+            if (isEncrypted) {
+              if (isEncryptedFileAttachment(rawVal)) {
+                return { label: q.title || 'Question', value: { __isiformEncryptedFile: true } };
+              }
+              return {
+                label: q.title || 'Question',
+                value:
+                  rawVal !== null && rawVal !== '' && !(Array.isArray(rawVal) && rawVal.length === 0)
+                    ? '[End-to-end encrypted]'
+                    : null,
+              };
+            }
             return {
               label: q.title || 'Question',
-              value: fUuid ? answers[fUuid] ?? null : null,
+              value: rawVal,
             };
           });
           const trackUrl =
@@ -1225,10 +1242,13 @@ export default function RespondentRuntime({
         {wt === 'FILE_UPLOAD' && (() => {
           const accept = firstBlock?.payload?.accept || '*';
           const maxSizeMb = Number(firstBlock?.payload?.maxSizeMb || 10);
+          const isE2eeForm = Boolean(settings?.e2eeEnabled && settings?.e2eePublicKey);
           const localFileErr = fileErrorMap[fieldId] || '';
-          const isUploading = Boolean(uploadingFileMap[fieldId]);
+          const uploadPhase = uploadingFileMap[fieldId] || '';
+          const isUploading = Boolean(uploadPhase);
+          const isEncryptedFile = isEncryptedFileAttachment(val);
           const fileDisplayLabel =
-            val && typeof val === 'object' && val.__isiformFile
+            val && typeof val === 'object' && (val.__isiformFile || val.__isiformEncryptedFile)
               ? `${val.name} (${Math.max(1, Math.round((val.size || 0) / 1024))} KB)`
               : typeof val === 'string'
               ? val
@@ -1236,7 +1256,7 @@ export default function RespondentRuntime({
           const handlePickedFile = async (f) => {
             if (!f) {
               setFileErrorMap((prev) => ({ ...prev, [fieldId]: '' }));
-              setUploadingFileMap((prev) => ({ ...prev, [fieldId]: false }));
+              setUploadingFileMap((prev) => ({ ...prev, [fieldId]: '' }));
               handleAnswerInput(unit, '');
               return;
             }
@@ -1253,10 +1273,27 @@ export default function RespondentRuntime({
               return;
             }
 
-            setUploadingFileMap((prev) => ({ ...prev, [fieldId]: true }));
             try {
               const fd = new FormData();
-              fd.append('file', f);
+              let encryptedMetadata = null;
+
+              if (isE2eeForm) {
+                setUploadingFileMap((prev) => ({ ...prev, [fieldId]: 'encrypting' }));
+                const plainBuffer = await f.arrayBuffer();
+                const encryptedResult = await encryptFileBuffer(plainBuffer, {
+                  formId,
+                  fileName: f.name,
+                  fileType: f.type || 'application/octet-stream',
+                });
+                encryptedMetadata = encryptedResult.metadata;
+                fd.append('encrypted', '1');
+                fd.append('file', encryptedResult.encryptedBlob, 'payload.enc');
+                setUploadingFileMap((prev) => ({ ...prev, [fieldId]: 'uploading-encrypted' }));
+              } else {
+                setUploadingFileMap((prev) => ({ ...prev, [fieldId]: 'uploading' }));
+                fd.append('file', f);
+              }
+
               const resp = await fetch(`/api/public/forms/${encodeURIComponent(formId)}/upload`, {
                 method: 'POST',
                 body: fd,
@@ -1265,13 +1302,22 @@ export default function RespondentRuntime({
               if (!resp.ok || !data?.key) {
                 throw new Error(data?.error || 'Upload failed. Please try again.');
               }
-              handleAnswerInput(unit, {
-                __isiformFile: true,
-                name: data.name || f.name,
-                size: data.size || f.size,
-                type: data.type || f.type || 'application/octet-stream',
-                key: data.key,
-              });
+
+              if (isE2eeForm && encryptedMetadata) {
+                handleAnswerInput(unit, {
+                  ...encryptedMetadata,
+                  key: data.key,
+                  encryptedSize: data.size || encryptedMetadata.encryptedSize,
+                });
+              } else {
+                handleAnswerInput(unit, {
+                  __isiformFile: true,
+                  name: data.name || f.name,
+                  size: data.size || f.size,
+                  type: data.type || f.type || 'application/octet-stream',
+                  key: data.key,
+                });
+              }
             } catch (err) {
               setFileErrorMap((prev) => ({
                 ...prev,
@@ -1279,23 +1325,42 @@ export default function RespondentRuntime({
               }));
               handleAnswerInput(unit, '');
             } finally {
-              setUploadingFileMap((prev) => ({ ...prev, [fieldId]: false }));
+              setUploadingFileMap((prev) => ({ ...prev, [fieldId]: '' }));
             }
           };
+          const uploadStatusText =
+            uploadPhase === 'encrypting'
+              ? 'Encrypting file locally...'
+              : uploadPhase === 'uploading-encrypted'
+              ? 'Uploading encrypted file...'
+              : 'Uploading file...';
           return (
             <div>
               {isUploading ? (
                 <div className="uploaded-file-pill" aria-live="polite">
-                  <Upload size={14} color="var(--fg-secondary)" />
+                  {isE2eeForm ? (
+                    <Lock size={14} color="var(--fg-secondary)" />
+                  ) : (
+                    <Upload size={14} color="var(--fg-secondary)" />
+                  )}
                   <span style={{ flex: 1, fontSize: 13.5, color: 'var(--fg-secondary)' }}>
-                    Uploading file...
+                    {uploadStatusText}
                   </span>
                 </div>
               ) : fileDisplayLabel ? (
                 <div className="uploaded-file-pill">
-                  <Upload size={14} color="var(--fg-secondary)" />
+                  {isEncryptedFile ? (
+                    <Lock size={14} color="var(--success)" />
+                  ) : (
+                    <Upload size={14} color="var(--fg-secondary)" />
+                  )}
                   <span style={{ flex: 1, fontSize: 13.5, wordBreak: 'break-word' }}>
                     {fileDisplayLabel}
+                    {isEncryptedFile ? (
+                      <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--fg-muted)' }}>
+                        · Encrypted
+                      </span>
+                    ) : null}
                   </span>
                   {!isLocked && (
                     <button
@@ -1329,6 +1394,7 @@ export default function RespondentRuntime({
                   </span>
                   <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
                     {accept !== '*' ? `${accept} · ` : ''}Max {maxSizeMb} MB
+                    {isE2eeForm ? ' · Encrypted locally before upload' : ''}
                   </span>
                   <input
                     id={`input_${fieldId}`}

@@ -182,6 +182,100 @@ test('VO-07: E2EE_V2 HKDF-SHA-256 + AES-GCM AAD round-trip and tamper rejection'
   );
 });
 
+test('VO-08: FILE_E2EE_V1 AES-256-GCM file buffer round-trip, tamper rejection, wrapping, and safe preview list', async () => {
+  const {
+    generateFormKeypair,
+    encryptSubmissionPayload,
+    decryptSubmissionPayload,
+    encryptFileBuffer,
+    decryptFileBuffer,
+    isEncryptedFileAttachment,
+    isSafePreviewMimeType,
+    redactEncryptedFileKeysForDisplay,
+    FILE_E2EE_VERSION,
+  } = await import('../src/utils/e2ee.js');
+
+  const formId = 'form_sec_test_1';
+  const originalBytes = new TextEncoder().encode('%PDF-1.7 confidential attachment payload');
+  const first = await encryptFileBuffer(originalBytes.buffer.slice(0), {
+    formId,
+    fileName: 'passport.pdf',
+    fileType: 'application/pdf',
+  });
+  const second = await encryptFileBuffer(originalBytes.buffer.slice(0), {
+    formId,
+    fileName: 'passport.pdf',
+    fileType: 'application/pdf',
+  });
+
+  // Encrypted blob uses octet-stream and unique IV/key/ciphertext every time
+  assert.equal(first.encryptedBlob.type, 'application/octet-stream');
+  assert.equal(first.metadata.__isiformEncryptedFile, true);
+  assert.equal(first.metadata.version, FILE_E2EE_VERSION);
+  assert.notEqual(first.metadata.aesKeyB64, second.metadata.aesKeyB64);
+  assert.notEqual(first.metadata.ivB64, second.metadata.ivB64);
+  assert.ok(first.encryptedBuffer.byteLength === originalBytes.byteLength + 16);
+
+  // Wrap per-file descriptor inside creator ECDH P-256 E2EE_V2 envelope
+  const { publicKey, secretKey } = await generateFormKeypair();
+  const r2Key = `uploads/${formId}/11111111-1111-4111-8111-111111111111/11111111-1111-4111-8111-111111111111.enc`;
+  const envelope = await encryptSubmissionPayload(publicKey, {
+    responses: [
+      {
+        questionId: 'q_file_1',
+        answer: { ...first.metadata, key: r2Key },
+      },
+    ],
+  });
+  const unwrapped = await decryptSubmissionPayload(secretKey, envelope);
+  const descriptor = unwrapped.responses[0].answer;
+  assert.equal(isEncryptedFileAttachment(descriptor), true);
+  assert.equal(descriptor.name, 'passport.pdf');
+  assert.equal(descriptor.type, 'application/pdf');
+
+  // Decrypt .enc bytes with recovered per-file AES key
+  const decrypted = await decryptFileBuffer(first.encryptedBuffer, descriptor, formId);
+  assert.deepEqual(new Uint8Array(decrypted), originalBytes);
+
+  // Reject wrong formId (AAD mismatch)
+  await assert.rejects(
+    () => decryptFileBuffer(first.encryptedBuffer, descriptor, 'form_other_2'),
+    /./
+  );
+
+  // Reject tampered ciphertext byte
+  const tampered = new Uint8Array(first.encryptedBuffer.slice(0));
+  tampered[0] ^= 0xff;
+  await assert.rejects(
+    () => decryptFileBuffer(tampered.buffer, descriptor, formId),
+    /./
+  );
+
+  // Reject wrong AES key
+  await assert.rejects(
+    () =>
+      decryptFileBuffer(
+        first.encryptedBuffer,
+        { ...descriptor, aesKeyB64: second.metadata.aesKeyB64 },
+        formId
+      ),
+    /./
+  );
+
+  // Safe preview allowlist blocks active content
+  assert.equal(isSafePreviewMimeType('image/png'), true);
+  assert.equal(isSafePreviewMimeType('image/jpeg; charset=binary'), true);
+  assert.equal(isSafePreviewMimeType('application/pdf'), true);
+  assert.equal(isSafePreviewMimeType('image/svg+xml'), false);
+  assert.equal(isSafePreviewMimeType('text/html'), false);
+  assert.equal(isSafePreviewMimeType('application/javascript'), false);
+
+  // Display redaction hides raw file key without mutating descriptor
+  const redacted = redactEncryptedFileKeysForDisplay([descriptor]);
+  assert.equal(redacted[0].aesKeyB64, '[redacted in view]');
+  assert.equal(descriptor.aesKeyB64, first.metadata.aesKeyB64);
+});
+
 test('Share meta: extractFormDescription extracts intro text and stops before questions', () => {
   const blocks = [
     createBlock('FORM_TITLE', 'TEXT', { text: 'Event RSVP' }),
