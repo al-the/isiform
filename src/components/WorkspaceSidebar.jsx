@@ -13,7 +13,6 @@ import {
   Pencil,
   LayoutGrid,
   Users,
-  ExternalLink,
   LogOut,
   LogIn,
 } from 'lucide-react';
@@ -597,7 +596,6 @@ export default function WorkspaceSidebar({
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               <Users size={15} /> Reach your respondents
             </span>
-            <ExternalLink size={13} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
           </a>
 
           {user ? (

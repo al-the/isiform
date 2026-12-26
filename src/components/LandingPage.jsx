@@ -410,15 +410,13 @@ export default function LandingPage({ onStartDraft, onSelectTemplate, onOpenRoad
         </p>
       </footer>
 
-      {/* Bottom-Right Prismatic Counter Sphere */}
+      {/* Bottom-Right Subtle Published Counter (Desktop Only) */}
       {SHOW_PUBLISHED_COUNTER && publishedCount !== null && (
         <div
-          className="landing-counter-sphere tabular-nums"
-          title={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
-          aria-label={`${publishedCount.toLocaleString()} ${publishedCount === 1 ? 'form published' : 'forms published'}`}
+          className="landing-published-counter tabular-nums"
           aria-live="polite"
         >
-          {publishedCount.toLocaleString()}
+          {publishedCount.toLocaleString()} {publishedCount === 1 ? 'form' : 'forms'} published since launch
         </div>
       )}
     </div>
