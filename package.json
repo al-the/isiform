@@ -23,7 +23,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server.js",
-    "test": "node --test shared/engine.test.js shared/ai-plugin.test.js shared/roadmap.test.js shared/richText.test.js",
+    "test": "node --test shared/engine.test.js shared/ai-plugin.test.js shared/roadmap.test.js shared/richText.test.js shared/email.test.js",
     "lint:rules": "eslint firestore.rules",
     "sync:roadmap": "node scripts/sync-roadmap-xml.js",
     "check:roadmap": "node scripts/verify-roadmap-updated.js",

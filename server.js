@@ -30,6 +30,10 @@ import {
   buildOpenApiSpec,
   buildAiPluginManifest,
 } from './shared/ai-plugin.js';
+import {
+  isValidEmailAddress,
+  buildOwnerNotificationEmail,
+} from './shared/email.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -679,6 +683,113 @@ app.get('/api/forms/:formId/verify-owner', requireAuth, async (req, res) => {
   }
 });
 
+app.put('/api/forms/:formId/owner-notification', requireAuth, async (req, res) => {
+  try {
+    const formId = String(req.params.formId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{3,40}$/.test(formId)) {
+      return res.status(400).json({ error: 'Invalid form ID.' });
+    }
+    const formRef = adminDb.collection('forms').doc(formId);
+    const snap = await formRef.get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Form not found.' });
+    }
+    const formData = snap.data();
+    if (formData?.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+
+    const enabled = Boolean(req.body?.enabled);
+    let ownerEmail = typeof req.user?.email === 'string' ? req.user.email.trim() : '';
+    if (!ownerEmail) {
+      const userRecord = await adminAuth.getUser(req.user.uid).catch(() => null);
+      ownerEmail = typeof userRecord?.email === 'string' ? userRecord.email.trim() : '';
+    }
+    if (enabled && !isValidEmailAddress(ownerEmail)) {
+      return res.status(400).json({
+        error: 'Your sign-in account does not have a verified email address.',
+      });
+    }
+
+    const existingSettings = safeJsonParse(formData.settingsJson, {});
+    const mergedSettings = {
+      ...existingSettings,
+      notifyOwnerByEmail: enabled,
+    };
+    const serializedSettings = JSON.stringify(mergedSettings);
+    if (serializedSettings.length > 20_000) {
+      return res.status(413).json({ error: 'Form settings exceed maximum allowed size.' });
+    }
+
+    await formRef.update({
+      settingsJson: serializedSettings,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return res.json(
+      enabled
+        ? { ok: true, formId, enabled: true, ownerEmail }
+        : { ok: true, formId, enabled: false }
+    );
+  } catch (err) {
+    console.error('owner-notification update error:', err);
+    return res.status(500).json({ error: 'Failed to update owner email notification setting.' });
+  }
+});
+
+async function dispatchOwnerNotificationFromServer({
+  req,
+  form,
+  settings,
+  submissionId,
+  submittedAt,
+  isEncrypted,
+}) {
+  if (!settings?.notifyOwnerByEmail) return;
+  if (!process.env.RESEND_API_KEY) return;
+  if (req.get('x-isiform-worker-email') === '1') return;
+
+  try {
+    const ownerRecord = await adminAuth.getUser(form.ownerId);
+    const ownerEmail = typeof ownerRecord?.email === 'string' ? ownerRecord.email.trim() : '';
+    if (!isValidEmailAddress(ownerEmail)) return;
+
+    const origin = resolveRequestBaseUrl(req);
+    const trackUrl =
+      settings.enableStatusTracker !== false
+        ? `${origin}/track/${encodeURIComponent(submissionId)}`
+        : '';
+
+    const message = buildOwnerNotificationEmail({
+      formTitle: form.title || 'Untitled form',
+      formId: form.id || '',
+      submissionId,
+      submittedAt,
+      isEncrypted,
+      workspaceUrl: origin,
+      trackUrl,
+    });
+
+    const fromAddress = process.env.EMAIL_FROM || 'isiform <noreply@isiform.dev>';
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromAddress,
+        to: [ownerEmail],
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+      }),
+    });
+  } catch (err) {
+    console.error('Owner email notification error:', err);
+  }
+}
+
 app.patch('/api/submissions/:submissionId/status', requireAuth, async (req, res) => {
   try {
     const { submissionId } = req.params;
@@ -890,6 +1001,8 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
         e2eeEnabled: Boolean(settings.e2eeEnabled && settings.e2eePublicKey),
         e2eePublicKey: settings.e2eeEnabled ? settings.e2eePublicKey || '' : '',
         enableReceipt: settings.enableReceipt !== false,
+        autoEmailReceipt: settings.autoEmailReceipt !== false,
+        notifyOwnerByEmail: Boolean(settings.notifyOwnerByEmail),
         enableStatusTracker: settings.enableStatusTracker !== false,
         allowPrefillLock: settings.allowPrefillLock !== false,
       },
@@ -1035,6 +1148,15 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
         },
       });
 
+      dispatchOwnerNotificationFromServer({
+        req,
+        form,
+        settings,
+        submissionId,
+        submittedAt,
+        isEncrypted: true,
+      });
+
       return res.status(201).json({
         submissionId,
         submittedAt,
@@ -1146,6 +1268,15 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
           value: r.answer,
         })),
       },
+    });
+
+    dispatchOwnerNotificationFromServer({
+      req,
+      form,
+      settings,
+      submissionId,
+      submittedAt,
+      isEncrypted: false,
     });
 
     return res.status(201).json({

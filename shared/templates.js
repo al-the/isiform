@@ -19,6 +19,8 @@ export const DEFAULT_FORM_SETTINGS = Object.freeze({
   e2eeEnabled: false,
   e2eePublicKey: '',
   enableReceipt: true,
+  autoEmailReceipt: true,
+  notifyOwnerByEmail: false,
   enableStatusTracker: true,
   allowPrefillLock: true,
 });

@@ -959,8 +959,10 @@ export function SettingsAndWebhooksPanel({
   questions,
   webhooks,
   getIdToken,
+  ownerEmail = '',
   onUpdateSettings,
   onToggleClosed,
+  onToggleOwnerEmailNotifications,
   onCreateWebhook,
   onToggleWebhook,
   onDeleteWebhook,
@@ -1093,6 +1095,7 @@ export function SettingsAndWebhooksPanel({
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <input
               type="checkbox"
+              name="autoEmailReceipt"
               checked={settings.autoEmailReceipt !== false}
               onChange={(e) => onUpdateSettings({ autoEmailReceipt: e.target.checked })}
             />
@@ -1101,6 +1104,31 @@ export function SettingsAndWebhooksPanel({
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <input
               type="checkbox"
+              name="notifyOwnerByEmail"
+              checked={Boolean(settings.notifyOwnerByEmail)}
+              onChange={(e) =>
+                onToggleOwnerEmailNotifications
+                  ? onToggleOwnerEmailNotifications(e.target.checked)
+                  : onUpdateSettings({ notifyOwnerByEmail: e.target.checked })
+              }
+            />
+            <span>
+              Email form owner when a new response arrives
+              {ownerEmail ? (
+                <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
+                  ({ownerEmail})
+                </span>
+              ) : (
+                <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
+                  (uses your sign-in email)
+                </span>
+              )}
+            </span>
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              name="enableStatusTracker"
               checked={settings.enableStatusTracker !== false}
               onChange={(e) => onUpdateSettings({ enableStatusTracker: e.target.checked })}
             />

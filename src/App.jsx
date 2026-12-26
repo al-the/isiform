@@ -519,6 +519,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
   browserNotificationsEnabledRef.current = browserNotificationsEnabled;
   const submissionsHydratedRef = useRef(false);
   const seenSubmissionIdsRef = useRef(new Set());
+  const syncedOwnerEmailFormsRef = useRef(new Set());
   const selectCloudFormRef = useRef(null);
   const showToastRef = useRef(null);
   const historyRef = useRef({
@@ -656,6 +657,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       cleanup();
       submissionsHydratedRef.current = false;
       seenSubmissionIdsRef.current.clear();
+      syncedOwnerEmailFormsRef.current.clear();
       setUser(currentUser);
 
       if (!currentUser) {
@@ -972,6 +974,35 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     return now;
   };
 
+  const syncOwnerNotificationEndpoint = useCallback(
+    async (targetFormId, enabledBool, authUser) => {
+      const activeUser = authUser || auth.currentUser;
+      if (!activeUser || !targetFormId) return;
+      try {
+        const idToken = await activeUser.getIdToken();
+        const resp = await fetch(
+          `/api/forms/${encodeURIComponent(targetFormId)}/owner-notification`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ enabled: Boolean(enabledBool) }),
+          }
+        );
+        if (resp.ok) {
+          const cacheKey = `${activeUser.uid}:${targetFormId}`;
+          if (enabledBool) syncedOwnerEmailFormsRef.current.add(cacheKey);
+          else syncedOwnerEmailFormsRef.current.delete(cacheKey);
+        }
+      } catch {
+        // Non-blocking sync; Firestore settingsJson remains source of truth
+      }
+    },
+    []
+  );
+
   const handleSaveDraft = async () => {
     setBusyAction('save');
     try {
@@ -981,6 +1012,9 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       const reconciled = reconcileQuestions(normalized, workingForm.questions);
       const title = extractFormTitle(normalized);
       const now = await persistDraftDocument(signedInUser, normalized, reconciled, title);
+      if (workingForm.settings?.notifyOwnerByEmail) {
+        syncOwnerNotificationEndpoint(workingForm.id, true, signedInUser);
+      }
       setWorkingForm((prev) => ({
         ...prev,
         title,
@@ -1018,6 +1052,12 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       });
       const result = await resp.json();
       if (!resp.ok) throw new Error(result?.error || 'Publish failed.');
+
+      syncOwnerNotificationEndpoint(
+        workingForm.id,
+        Boolean(workingForm.settings?.notifyOwnerByEmail),
+        signedInUser
+      );
 
       setWorkingForm((prev) => ({
         ...prev,
@@ -1237,6 +1277,9 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
     try {
       await setDoc(doc(db, 'forms', newId), createPayload);
+      if (settings?.notifyOwnerByEmail) {
+        syncOwnerNotificationEndpoint(newId, true, signedInUser);
+      }
       setCloudForms((prev) =>
         prev.some((f) => f.id === newId) ? prev : [createPayload, ...prev]
       );
@@ -1323,6 +1366,11 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       const result = parseSafe(rawBody, {});
       if (!resp.ok) throw new Error(result?.error || 'Publish failed.');
 
+      const docSettings = parseSafe(formDoc.settingsJson, {});
+      if (docSettings?.notifyOwnerByEmail) {
+        syncOwnerNotificationEndpoint(formDoc.id, true, signedInUser);
+      }
+
       if (workingForm.id === formDoc.id) {
         setWorkingForm((prev) => ({
           ...prev,
@@ -1355,6 +1403,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     }
 
     if (!auth.currentUser) return;
+    syncOwnerNotificationEndpoint(targetFormId, false, auth.currentUser);
     try {
       await deleteDoc(doc(db, 'forms', targetFormId));
       if (workingForm.id === targetFormId) {
@@ -1382,6 +1431,59 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       }
     }
   };
+
+  const handleToggleOwnerEmailNotifications = async (nextEnabled) => {
+    const wantEnabled = Boolean(nextEnabled);
+    let activeUser = auth.currentUser;
+    if (wantEnabled && !activeUser) {
+      activeUser = await ensureSignedInUser();
+      if (!activeUser) return;
+    }
+    if (wantEnabled && !activeUser?.email) {
+      showToast('Your sign-in account does not have an email address.');
+      return;
+    }
+
+    const merged = { ...workingForm.settings, notifyOwnerByEmail: wantEnabled };
+    setWorkingForm((prev) => ({ ...prev, settings: merged }));
+
+    const exists =
+      Boolean(workingForm.isPersisted) || cloudForms.some((f) => f.id === workingForm.id);
+    if (exists && activeUser) {
+      try {
+        await updateDoc(doc(db, 'forms', workingForm.id), {
+          settingsJson: JSON.stringify(merged),
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `forms/${workingForm.id}`);
+      }
+      await syncOwnerNotificationEndpoint(workingForm.id, wantEnabled, activeUser);
+    }
+
+    showToast(
+      wantEnabled
+        ? `Email alerts on · ${activeUser.email}`
+        : 'Owner email alerts paused'
+    );
+  };
+
+  useEffect(() => {
+    if (!user?.email || !workingForm.id || !workingForm.settings?.notifyOwnerByEmail) return;
+    const isPersisted =
+      Boolean(workingForm.isPersisted) || cloudForms.some((f) => f.id === workingForm.id);
+    if (!isPersisted) return;
+    const cacheKey = `${user.uid}:${workingForm.id}`;
+    if (syncedOwnerEmailFormsRef.current.has(cacheKey)) return;
+    syncOwnerNotificationEndpoint(workingForm.id, true, user);
+  }, [
+    user,
+    workingForm.id,
+    workingForm.isPersisted,
+    workingForm.settings?.notifyOwnerByEmail,
+    cloudForms,
+    syncOwnerNotificationEndpoint,
+  ]);
 
   const handleToggleClosed = async (closedBool) => {
     setWorkingForm((prev) => ({ ...prev, isClosed: closedBool }));
@@ -1759,8 +1861,10 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             questions={workingForm.questions}
             webhooks={formWebhooks}
             getIdToken={user ? getIdToken : null}
+            ownerEmail={user?.email || ''}
             onUpdateSettings={handleUpdateSettings}
             onToggleClosed={handleToggleClosed}
+            onToggleOwnerEmailNotifications={handleToggleOwnerEmailNotifications}
             onCreateWebhook={handleCreateWebhook}
             onToggleWebhook={handleToggleWebhook}
             onDeleteWebhook={handleDeleteWebhook}

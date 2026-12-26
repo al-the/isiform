@@ -4,6 +4,13 @@ import {
   buildFormShareMeta,
   injectFormMetaIntoHtml,
 } from '../shared/engine.js';
+import {
+  EMAIL_ADDRESS_RE,
+  isValidEmailAddress,
+  extractFirebaseTokenEmail,
+  buildEmailBrandHeaderHtml,
+  buildOwnerNotificationEmail,
+} from '../shared/email.js';
 
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
@@ -35,7 +42,7 @@ function getApiOrigin(env) {
   return String(env?.API_ORIGIN || '').trim().replace(/\/+$/, '');
 }
 
-async function proxyApiRequest(request, env) {
+async function proxyApiRequest(request, env, extraHeaders = null) {
   const incomingUrl = new URL(request.url);
   const apiOrigin = getApiOrigin(env);
   if (!apiOrigin) {
@@ -47,6 +54,11 @@ async function proxyApiRequest(request, env) {
   for (const [key, value] of request.headers.entries()) {
     if (!HOP_BY_HOP_REQUEST_HEADERS.has(key.toLowerCase())) {
       headers.set(key, value);
+    }
+  }
+  if (extraHeaders && typeof extraHeaders === 'object') {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (v !== undefined && v !== null) headers.set(k, String(v));
     }
   }
 
@@ -435,11 +447,23 @@ function formatPlainAnswerValue(val) {
   return String(val);
 }
 
-function buildReceiptEmailHtml({ formTitle, submissionId, submittedAtLabel, isEncrypted, items, trackUrl }) {
+function buildReceiptEmailHtml({
+  formTitle,
+  submissionId,
+  submittedAtLabel,
+  isEncrypted,
+  items,
+  trackUrl,
+  originUrl = 'https://isiform.dev',
+}) {
   const safeTitle = escapeHtml(formTitle || 'Form Response');
   const safeSubId = escapeHtml(submissionId || 'recorded');
   const safeDate = escapeHtml(submittedAtLabel || '');
   const safeTrackUrl = sanitizeHttpUrl(trackUrl);
+  const brandHeaderHtml = buildEmailBrandHeaderHtml({
+    badgeLabel: 'Copy of your response',
+    originUrl,
+  });
 
   const itemsHtml = items
     .map(
@@ -466,8 +490,7 @@ function buildReceiptEmailHtml({ formTitle, submissionId, submittedAtLabel, isEn
     <table role="presentation" style="width:100%;max-width:600px;margin:0 auto;border-collapse:collapse;">
       <tr>
         <td style="padding:0 4px 16px 4px;">
-          <span style="font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#0f172a;">isiform</span>
-          <span style="display:inline-block;margin-left:10px;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#475569;font-size:11px;font-weight:500;vertical-align:middle;">Copy of your response</span>
+          ${brandHeaderHtml}
         </td>
       </tr>
       <tr>
@@ -568,6 +591,7 @@ async function handleReceiptEmail(request, env) {
     // Keep raw string
   }
 
+  const originUrl = new URL(request.url).origin;
   const html = buildReceiptEmailHtml({
     formTitle,
     submissionId,
@@ -575,6 +599,7 @@ async function handleReceiptEmail(request, env) {
     isEncrypted,
     items,
     trackUrl,
+    originUrl,
   });
 
   const textLines = [
@@ -613,6 +638,241 @@ async function handleReceiptEmail(request, env) {
   }
 
   return jsonResponse({ ok: true, sentTo: to }, 200);
+}
+
+const ownerEmailRateBuckets = new Map();
+
+function checkOwnerEmailRateLimit(formId) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxPerWindow = 30;
+  const cutoff = now - windowMs;
+  const key = formId || 'unknown';
+  const recent = (ownerEmailRateBuckets.get(key) || []).filter((t) => t > cutoff);
+  if (recent.length >= maxPerWindow) return false;
+  recent.push(now);
+  ownerEmailRateBuckets.set(key, recent);
+  if (ownerEmailRateBuckets.size > 500) {
+    for (const [k, list] of ownerEmailRateBuckets.entries()) {
+      const fresh = list.filter((t) => t > cutoff);
+      if (fresh.length === 0) ownerEmailRateBuckets.delete(k);
+      else ownerEmailRateBuckets.set(k, fresh);
+    }
+  }
+  return true;
+}
+
+function ownerNotificationConfigKey(formId) {
+  return `_config/owner-notifications/${formId}.json`;
+}
+
+async function handleOwnerNotificationConfig(request, env, formId) {
+  if (!FORM_ID_RE.test(formId)) {
+    return jsonResponse({ error: 'Invalid form ID.' }, 400);
+  }
+
+  const authHeader = request.headers.get('authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return jsonResponse({ error: 'Authentication required.' }, 401);
+  }
+  const idToken = authHeader.slice('Bearer '.length).trim();
+  if (!idToken) {
+    return jsonResponse({ error: 'Empty ID token.' }, 401);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+  }
+  const enabled = Boolean(body?.enabled);
+
+  const apiOrigin = getApiOrigin(env);
+  if (!apiOrigin) {
+    return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
+  }
+
+  // Cryptographically verify Firebase ID token and form ownership via backend Firebase Admin
+  let verifyResp;
+  try {
+    verifyResp = await fetch(`${apiOrigin}/api/forms/${encodeURIComponent(formId)}/verify-owner`, {
+      method: 'GET',
+      headers: {
+        Authorization: authHeader,
+        Accept: 'application/json',
+      },
+    });
+  } catch {
+    return jsonResponse({ error: 'Unable to verify form ownership.' }, 502);
+  }
+
+  if (!verifyResp.ok) {
+    return jsonResponse(
+      {
+        error:
+          verifyResp.status === 401
+            ? 'Unauthorized.'
+            : verifyResp.status === 404
+            ? 'Form not found.'
+            : 'Forbidden.',
+      },
+      verifyResp.status === 401 ? 401 : verifyResp.status === 404 ? 404 : 403
+    );
+  }
+
+  // Extract owner email exclusively from the verified Firebase Auth ID token
+  const ownerEmail = extractFirebaseTokenEmail(idToken);
+  if (enabled && (!ownerEmail || !EMAIL_ADDRESS_RE.test(ownerEmail))) {
+    return jsonResponse(
+      { error: 'Your sign-in account does not have a verified email address.' },
+      400
+    );
+  }
+
+  const configKey = ownerNotificationConfigKey(formId);
+  if (env?.ATTACHMENTS) {
+    try {
+      if (enabled) {
+        const record = JSON.stringify({
+          formId,
+          enabled: true,
+          ownerEmail,
+          updatedAt: new Date().toISOString(),
+        });
+        await env.ATTACHMENTS.put(configKey, record, {
+          httpMetadata: { contentType: 'application/json; charset=utf-8' },
+          customMetadata: { formId, kind: 'owner_notification' },
+        });
+      } else {
+        await env.ATTACHMENTS.delete(configKey);
+      }
+    } catch {
+      return jsonResponse({ error: 'Failed to persist owner notification preference.' }, 500);
+    }
+  }
+
+  // Best-effort sync with backend server.js (tolerates older backend revisions seamlessly)
+  fetch(`${apiOrigin}/api/forms/${encodeURIComponent(formId)}/owner-notification`, {
+    method: 'PUT',
+    headers: {
+      Authorization: authHeader,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ enabled }),
+  }).catch(() => {});
+
+  return jsonResponse(
+    enabled
+      ? { ok: true, formId, enabled: true, ownerEmail }
+      : { ok: true, formId, enabled: false },
+    200
+  );
+}
+
+async function dispatchOwnerNotificationInWorker({
+  env,
+  formId,
+  resClone,
+  publicOrigin,
+}) {
+  if (!env?.RESEND_API_KEY || !env?.ATTACHMENTS) return;
+
+  const cfgObj = await env.ATTACHMENTS.get(ownerNotificationConfigKey(formId));
+  if (!cfgObj) return;
+
+  let cfg;
+  try {
+    cfg = await cfgObj.json();
+  } catch {
+    return;
+  }
+  if (!cfg?.enabled || !isValidEmailAddress(cfg?.ownerEmail)) return;
+  if (!checkOwnerEmailRateLimit(formId)) return;
+
+  const resBody = await resClone.json().catch(() => ({}));
+
+  const apiOrigin = getApiOrigin(env);
+  let formData = null;
+  if (apiOrigin) {
+    try {
+      const formResp = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      if (formResp.ok) {
+        formData = await formResp.json().catch(() => null);
+      }
+    } catch {
+      // Proceed with fallback metadata if form fetch fails
+    }
+  }
+
+  if (formData?.settings?.notifyOwnerByEmail === false) return;
+
+  const isEncrypted = Boolean(resBody?.isEncrypted || formData?.settings?.e2eeEnabled);
+  const submissionId = String(resBody?.submissionId || 'recorded').slice(0, 80);
+  const submittedAt = String(resBody?.submittedAt || new Date().toISOString()).slice(0, 60);
+  const formTitle = String(formData?.title || 'Untitled form').slice(0, 200);
+
+  const trackUrl =
+    formData?.settings?.enableStatusTracker !== false && submissionId && submissionId !== 'recorded'
+      ? `${publicOrigin}/track/${encodeURIComponent(submissionId)}`
+      : '';
+
+  const message = buildOwnerNotificationEmail({
+    formTitle,
+    formId,
+    submissionId,
+    submittedAt,
+    isEncrypted,
+    workspaceUrl: publicOrigin || 'https://isiform.dev',
+    trackUrl,
+  });
+
+  const fromAddress = env?.EMAIL_FROM || 'isiform <noreply@isiform.dev>';
+  await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: fromAddress,
+      to: [cfg.ownerEmail],
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+    }),
+  });
+}
+
+async function handlePublicFormRespond(request, env, ctx, formId) {
+  const workerHandlesEmail = Boolean(env?.RESEND_API_KEY && env?.ATTACHMENTS);
+  const resp = await proxyApiRequest(
+    request,
+    env,
+    workerHandlesEmail ? { 'X-Isiform-Worker-Email': '1' } : null
+  );
+
+  if (workerHandlesEmail && resp.status === 201 && FORM_ID_RE.test(formId)) {
+    const resClone = resp.clone();
+    const publicOrigin = new URL(request.url).origin;
+    const notifyTask = dispatchOwnerNotificationInWorker({
+      env,
+      formId,
+      resClone,
+      publicOrigin,
+    }).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(notifyTask);
+    } else {
+      await notifyTask;
+    }
+  }
+
+  return resp;
 }
 
 const PUBLIC_FORM_CSP =
@@ -682,23 +942,35 @@ async function handlePublicFormPage(request, env, formId) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.hostname === 'www.isiform.dev') {
       url.hostname = 'isiform.dev';
       return Response.redirect(url.toString(), 301);
     }
 
+    const method = request.method.toUpperCase();
+
     const uploadMatch = url.pathname.match(/^\/api\/public\/forms\/([^/]+)\/upload$/);
-    if (uploadMatch && request.method.toUpperCase() === 'POST') {
+    if (uploadMatch && method === 'POST') {
       return handleFileUpload(request, env, decodeURIComponent(uploadMatch[1]));
     }
 
-    if (url.pathname === '/api/files' && request.method.toUpperCase() === 'GET') {
+    const respondMatch = url.pathname.match(/^\/api\/public\/forms\/([^/]+)\/respond$/);
+    if (respondMatch && method === 'POST') {
+      return handlePublicFormRespond(request, env, ctx, decodeURIComponent(respondMatch[1]));
+    }
+
+    const ownerNotifyMatch = url.pathname.match(/^\/api\/forms\/([^/]+)\/owner-notification$/);
+    if (ownerNotifyMatch && method === 'PUT') {
+      return handleOwnerNotificationConfig(request, env, decodeURIComponent(ownerNotifyMatch[1]));
+    }
+
+    if (url.pathname === '/api/files' && method === 'GET') {
       return handleFileDownload(request, env);
     }
 
-    if (url.pathname === '/api/public/receipt-email' && request.method.toUpperCase() === 'POST') {
+    if (url.pathname === '/api/public/receipt-email' && method === 'POST') {
       return handleReceiptEmail(request, env);
     }
 
@@ -707,7 +979,6 @@ export default {
     }
 
     const publicFormMatch = url.pathname.match(/^\/r\/([^/]+)\/?$/);
-    const method = request.method.toUpperCase();
     if (publicFormMatch && (method === 'GET' || method === 'HEAD')) {
       return handlePublicFormPage(request, env, decodeURIComponent(publicFormMatch[1]));
     }
