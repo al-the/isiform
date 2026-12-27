@@ -47,8 +47,6 @@ export const MCP_TOOL_REQUIRED_SCOPES = Object.freeze({
 
 export const DEFAULT_MANUAL_OAUTH_REDIRECT_URIS = Object.freeze([
   'https://gemini.google.com/oauth/callback',
-  'https://chatgpt.com/connector_platform_oauth_redirect',
-  'https://claude.ai/api/mcp/auth_callback',
   'http://127.0.0.1:6274/oauth/callback',
   'http://localhost:6274/oauth/callback',
 ]);

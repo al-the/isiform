@@ -78,10 +78,13 @@ test('OAUTH-04: PKCE S256 computes RFC 7636 challenge and rejects tampered or ma
 });
 
 test('OAUTH-05: Redirect URI validator allows safe HTTPS and loopback callbacks and blocks unsafe targets', () => {
-  // Valid public HTTPS callbacks
+  // Valid public HTTPS callbacks (Google Gemini Account Linking & standard MCP hosts)
   assert.equal(isValidOAuthRedirectUri('https://gemini.google.com/oauth/callback'), true);
-  assert.equal(isValidOAuthRedirectUri('https://chatgpt.com/connector_platform_oauth_redirect'), true);
-  assert.equal(isValidOAuthRedirectUri('https://claude.ai/api/mcp/auth_callback'), true);
+  assert.equal(
+    isValidOAuthRedirectUri('https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp'),
+    true
+  );
+  assert.equal(isValidOAuthRedirectUri('https://mcp.example.org/oauth/callback'), true);
 
   // Valid RFC 8252 loopback callbacks for local CLI / MCP hosts
   assert.equal(isValidOAuthRedirectUri('http://127.0.0.1:6274/oauth/callback'), true);
@@ -156,38 +159,12 @@ test('OAUTH-07: OpenAPI spec and AI manifest advertise OAuth 2.1 without placeho
   assert.equal(manifest.contact_email, undefined);
 });
 
-test('OAUTH-08: Portable OpenAI + Claude Code plugin bundle manifests and layout are valid', () => {
-  const pluginDir = path.resolve('plugins/isiform-plugin');
-  const rootManifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
-  const codexManifest = JSON.parse(fs.readFileSync(path.join(pluginDir, '.codex-plugin/plugin.json'), 'utf8'));
-  const claudeManifest = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin/plugin.json'), 'utf8'));
-  const mcpConfig = JSON.parse(fs.readFileSync(path.join(pluginDir, '.mcp.json'), 'utf8'));
-
-  assert.equal(rootManifest.name, 'isiform');
-  assert.equal(rootManifest.skills, './skills/');
-  assert.equal(rootManifest.mcpServers, './.mcp.json');
-  assert.ok(rootManifest.extensions?.['com.openai']?.interface?.displayName);
-
-  assert.equal(codexManifest.name, 'isiform');
-  assert.equal(codexManifest.mcpServers, './.mcp.json');
-
-  assert.equal(claudeManifest.name, 'isiform');
-  assert.ok(claudeManifest.displayName);
-  // Claude Code spec requires ONLY plugin.json inside .claude-plugin/
-  const claudeDirEntries = fs.readdirSync(path.join(pluginDir, '.claude-plugin'));
-  assert.deepEqual(claudeDirEntries, ['plugin.json']);
-
-  assert.equal(mcpConfig.mcpServers.isiform.type, 'http');
-  assert.equal(mcpConfig.mcpServers.isiform.url, 'https://isiform.dev/api/ai/mcp');
-
-  const skillText = fs.readFileSync(
-    path.join(pluginDir, 'skills/isiform-form-designer/SKILL.md'),
-    'utf8'
-  );
-  assert.match(skillText, /^---\s*\n[\s\S]*?name:\s*isiform-form-designer[\s\S]*?description:/);
-
-  const cmdText = fs.readFileSync(path.join(pluginDir, 'commands/design-form.md'), 'utf8');
-  assert.match(cmdText, /^---\s*\n[\s\S]*?description:/);
+test('OAUTH-08: Gemini tools and standalone stdio MCP bridge assets are valid', () => {
+  const geminiToolsPath = path.resolve('plugins/gemini/gemini-tools.json');
+  const mcpServerPath = path.resolve('plugins/mcp-server/index.js');
+  const geminiTools = JSON.parse(fs.readFileSync(geminiToolsPath, 'utf8'));
+  assert.ok(Array.isArray(geminiTools.functionDeclarations) && geminiTools.functionDeclarations.length > 0);
+  assert.ok(fs.existsSync(mcpServerPath));
 });
 
 test('OAUTH-09: resolvePublicOrigin never exposes internal backend hosts (*.run.app, *.workers.dev, *.cloudfunctions.net)', () => {

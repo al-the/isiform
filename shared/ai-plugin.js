@@ -623,8 +623,8 @@ export function summarizeFormForAi(formDoc, { origin = DEFAULT_PUBLIC_ORIGIN, in
 }
 
 /**
- * OpenAPI 3.1.0 specification ready for ChatGPT Custom GPT Actions,
- * Gemini Extensions / Function Calling, LangChain, n8n, etc.
+ * OpenAPI 3.1.0 specification ready for Google Gemini, standard MCP/HTTP clients,
+ * and workflow automations.
  */
 export function buildOpenApiSpec({ baseUrl = DEFAULT_PUBLIC_ORIGIN } = {}) {
   const cleanBase = String(baseUrl || DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/, '');
@@ -634,7 +634,7 @@ export function buildOpenApiSpec({ baseUrl = DEFAULT_PUBLIC_ORIGIN } = {}) {
       title: 'isiform AI Form Designer API',
       version: AI_PLUGIN_VERSION,
       description:
-        'Design, validate, update, publish, and inspect minimalist document-first forms on isiform from ChatGPT, Gemini, Claude, Cursor, Antigravity, or any agentic workflow.',
+        'Design, validate, update, publish, and inspect minimalist document-first forms on isiform from Google Gemini or any standard MCP / HTTP client.',
       contact: {
         name: 'isiform (Malim AI Labs Social Enterprise)',
         url: 'https://isiform.dev',
@@ -655,7 +655,7 @@ export function buildOpenApiSpec({ baseUrl = DEFAULT_PUBLIC_ORIGIN } = {}) {
         OAuth2: {
           type: 'oauth2',
           description:
-            'Standard OAuth 2.1 with PKCE (recommended for Gemini Connected Apps, ChatGPT, and Claude).',
+            'Standard OAuth 2.1 with PKCE (recommended for Google Gemini and standard MCP clients).',
           flows: {
             authorizationCode: {
               authorizationUrl: `${cleanBase}/oauth/authorize`,

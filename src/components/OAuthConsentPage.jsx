@@ -401,7 +401,7 @@ export default function OAuthConsentPage() {
                   >
                     <Lock size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--success)' }} />
                     <span>
-                      AI connectors can never delete forms, and responses on end-to-end encrypted (E2EE) forms stay zero-knowledge. You can revoke this connection anytime in <strong>Settings → AI Plugin &amp; Agents</strong>.
+                      AI connectors can never delete forms, and responses on end-to-end encrypted (E2EE) forms stay zero-knowledge. You can disconnect this anytime in <strong>Settings → AI Assistant</strong>.
                     </span>
                   </div>
 

@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "isiform": {
-      "type": "http",
-      "url": "https://isiform.dev/api/ai/mcp"
-    }
-  }
-}

@@ -284,40 +284,42 @@ For everyday forms (like an event RSVP, book order, or fun quiz), you can leave 
 
 ## 11. AI Form Designer & Agent Integrations
 
-Connect **Gemini Connected Apps**, **OpenAI (ChatGPT & Codex)**, **Claude & Claude Code**, **Cursor**, **Antigravity**, or any **MCP** / **OpenAPI 3.1** agent directly to isiform so AI can design, inspect, validate, update, and publish forms on your behalf.
+Connect **Google Gemini** or any **standard Model Context Protocol (MCP)** client directly to isiform so AI can help draft, inspect, validate, update, and publish forms on your behalf.
 
 *(Tip: Replace `https://isiform.dev` below with your own domain if you are self-hosting isiform.)*
 
-### Option 1: One-Click OAuth 2.1 Connection (Recommended)
+### Option 1: Connect Google Gemini (Recommended)
 
 isiform supports standard **OAuth 2.1 + PKCE (`S256`)** with automatic MCP discovery (`/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`).
 
-#### Gemini Connected Apps (Custom MCP / Dev Mode)
-1. In **Gemini**, open **Connectors → `+ Custom`** and paste:
-   ```text
-   https://isiform.dev/api/ai/mcp
-   ```
-2. Click **Next**. Gemini opens isiform's consent page (`/oauth/authorize`).
-3. Sign in with Google, choose which permissions to grant (`forms:read`, `forms:write`, `submissions:read`), and click **Allow access**.
-4. *(Optional Dev Mode)* If you prefer supplying your own Client ID and Secret under **Additional settings → Show more**, create one in **isiform → Settings → AI Plugin & Agents → OAuth Clients**.
-
-#### OpenAI (ChatGPT & Codex) & Claude / Claude Code Plugins
-- **Portable Plugin Bundle:** Load the ready-made [`plugins/isiform-plugin/`](plugins/isiform-plugin/) folder in **Codex** or **Claude Code** (`claude --plugin-dir ./plugins/isiform-plugin`), or register the remote MCP URL `https://isiform.dev/api/ai/mcp` directly in Claude / ChatGPT Connectors.
-- **Claude Code Quick Command:** Once loaded, type `/design-form` followed by a description of the form you want to build.
-- **Disconnect anytime:** Open **Settings → AI Plugin & Agents → Connected AI Apps** to view or revoke any authorized assistant in one click.
+1. In isiform, open **Settings → AI Assistant** and click **Copy link** (`https://isiform.dev/api/ai/mcp`).
+2. In **Google Gemini**, open **Connectors → `+ Custom`**, paste the link, and click **Next**.
+3. Sign in to isiform when prompted, choose which permissions to allow (`View forms`, `Edit & publish`, `View responses`), and click **Allow access**.
+4. Return to **Settings → AI Assistant**—**Google Gemini** will appear under **Connected AI**, where you can disconnect it anytime in one click.
 
 ---
 
-### Option 2: Personal AI Access Tokens (CLI, Scripts & Custom GPT Actions)
+### Option 2: Standard MCP Server & Developer Options
 
-1. Sign in to **isiform** and open any form.
-2. Go to **Settings → AI Plugin & Agents**.
-3. Under **Personal AI Access Tokens**, enter a label (for example, `Gemini CLI` or `ChatGPT Custom GPT`) and click **Generate token**.
-4. Copy your new **`isf_ai_...`** token right away—it is shown **only once** and stored **SHA-256 hashed** server-side.
+Expand **Standard MCP Server & Developer Options** inside **Settings → AI Assistant** to:
+- Copy the standard **Streamable HTTP MCP** JSON config (`https://isiform.dev/api/ai/mcp`) or the optional local **stdio MCP bridge** (`plugins/mcp-server/index.js`).
+- Generate revocable **Personal Access Tokens** (`isf_ai_...`) for CLI tools or scripts (such as `Gemini CLI` or Antigravity). Tokens are shown once and stored **SHA-256 hashed** server-side.
+- Create optional **Manual OAuth Credentials** (Client ID & Secret) if a standard MCP host asks for them under *Additional settings*.
 
-#### Gemini CLI, Antigravity & Local MCP Config
+#### Standard MCP Config (OAuth 2.1 HTTP)
 
-**Remote Streamable HTTP MCP** (no local script needed):
+```json
+{
+  "mcpServers": {
+    "isiform": {
+      "type": "http",
+      "url": "https://isiform.dev/api/ai/mcp"
+    }
+  }
+}
+```
+
+#### HTTP MCP Config with Personal Access Token (Gemini CLI / Antigravity)
 
 ```json
 {
@@ -332,7 +334,7 @@ isiform supports standard **OAuth 2.1 + PKCE (`S256`)** with automatic MCP disco
 }
 ```
 
-**Local stdio MCP Bridge** (optional, for desktop MCP clients that prefer stdio):
+#### Local stdio MCP Bridge (Optional)
 
 ```json
 {
@@ -348,17 +350,6 @@ isiform supports standard **OAuth 2.1 + PKCE (`S256`)** with automatic MCP disco
   }
 }
 ```
-
-#### ChatGPT Custom GPT Actions (OpenAPI 3.1)
-
-1. In ChatGPT, open **Explore GPTs → Create → Configure**.
-2. Scroll to **Actions → Create new action** and click **Import from URL**.
-3. Paste:
-   ```text
-   https://isiform.dev/api/ai/openapi.json
-   ```
-4. Under **Authentication**, configure **OAuth** (using `/oauth/authorize` and `/oauth/token` with a client created in Settings) or choose **API Key → Bearer** and paste your `isf_ai_...` token.
-5. Click **Save**. For recommended instructions, see [`plugins/chatgpt/custom-gpt-instructions.md`](plugins/chatgpt/custom-gpt-instructions.md).
 
 #### Gemini API Function Calling & Custom Agents (REST v1)
 

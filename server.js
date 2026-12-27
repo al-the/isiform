@@ -2337,6 +2337,7 @@ app.get('/api/ai/catalog', aiApiRateLimit, (_req, res) => {
 
 // Owner-only OAuth Apps (for Gemini Dev Mode manual Client ID/Secret) & Connected Grants management
 app.get('/api/ai/oauth/clients', requireAuth, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
   try {
     const snap = await adminDb
       .collection(OAUTH_CLIENTS_COLLECTION)
@@ -2464,6 +2465,7 @@ app.delete('/api/ai/oauth/clients/:clientId', requireAuth, async (req, res) => {
 });
 
 app.get('/api/ai/oauth/grants', requireAuth, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
   try {
     const snap = await adminDb
       .collection(OAUTH_TOKENS_COLLECTION)
@@ -2471,7 +2473,11 @@ app.get('/api/ai/oauth/grants', requireAuth, async (req, res) => {
       .get();
     const grants = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .filter((g) => !g.revokedAt && Date.now() <= Date.parse(g.refreshExpiresAt || ''))
+      .filter((g) => {
+        if (g.revokedAt) return false;
+        const expiresMs = Date.parse(g.refreshExpiresAt || '');
+        return !Number.isFinite(expiresMs) || Date.now() <= expiresMs;
+      })
       .sort((a, b) => String(b.lastUsedAt || b.createdAt || '').localeCompare(String(a.lastUsedAt || a.createdAt || '')))
       .map((g) => ({
         id: g.id,
@@ -2490,6 +2496,7 @@ app.get('/api/ai/oauth/grants', requireAuth, async (req, res) => {
 });
 
 app.delete('/api/ai/oauth/grants/:grantId', requireAuth, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
   try {
     const grantId = String(req.params.grantId || '').trim();
     const ref = adminDb.collection(OAUTH_TOKENS_COLLECTION).doc(grantId);
@@ -2508,6 +2515,7 @@ app.delete('/api/ai/oauth/grants/:grantId', requireAuth, async (req, res) => {
 
 // Owner-only AI access token management (strictly requires Firebase ID token)
 app.get('/api/ai/tokens', requireAuth, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
   try {
     const snap = await adminDb
       .collection(AI_TOKENS_COLLECTION)
