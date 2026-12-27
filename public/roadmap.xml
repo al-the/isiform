@@ -58,7 +58,7 @@
   <timeline>
     <entry id="entry-1" date="2026-12-27" type="Fix">
       <title>Reliable Gemini &amp; AI Connector Authorization</title>
-      <summary>Fixed an authorization screen error when connecting custom AI assistants like Gemini by sending consent parameters safely in the request body with automatic retry, preserving long provider state tokens, and supporting both PKCE and confidential OAuth clients.</summary>
+      <summary>Fixed authorization and approval network errors when connecting custom AI assistants like Gemini by sending consent parameters safely in the request body, buffering edge proxy request bodies with automatic retries, preserving long provider state tokens, and supporting both PKCE and confidential OAuth clients.</summary>
       <contributors>
         <contributor handle="al-the" display="@al-the" url="https://github.com/al-the" />
         <contributor handle="antigravity" display="@antigravity" url="https://github.com/al-the/isiform/commits/main" />

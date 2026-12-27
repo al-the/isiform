@@ -142,25 +142,59 @@ export default function OAuthConsentPage() {
     setSubmitting(decision);
     setErrorMsg('');
     try {
-      const idToken = await user.getIdToken();
-      const resp = await fetch('/api/oauth/approve', {
+      let idToken = '';
+      try {
+        idToken = await user.getIdToken();
+      } catch (tokenErr) {
+        throw new Error(
+          `Could not verify your sign-in session (${tokenErr?.message || 'network error'}). Please click Allow access again.`
+        );
+      }
+
+      const payload = JSON.stringify({
+        decision,
+        clientId: context.clientId,
+        redirectUri: context.redirectUri,
+        state: oauthParams.state,
+        codeChallenge: oauthParams.code_challenge,
+        codeChallengeMethod: oauthParams.code_challenge_method,
+        resource: context.resource,
+        scopes: selectedScopes,
+      });
+
+      const requestInit = {
         method: 'POST',
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({
-          decision,
-          clientId: context.clientId,
-          redirectUri: context.redirectUri,
-          state: oauthParams.state,
-          codeChallenge: oauthParams.code_challenge,
-          codeChallengeMethod: oauthParams.code_challenge_method,
-          resource: context.resource,
-          scopes: selectedScopes,
-        }),
-      });
+        body: payload,
+      };
+
+      let resp = null;
+      let lastNetworkErr = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          resp = await fetch('/api/oauth/approve', requestInit);
+          lastNetworkErr = null;
+          break;
+        } catch (netErr) {
+          lastNetworkErr = netErr;
+          if (attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 900));
+          }
+        }
+      }
+
+      if (lastNetworkErr || !resp) {
+        throw new Error(
+          'Network error while sending approval to isiform. Please check your connection or privacy blocker and click Allow access again.'
+        );
+      }
+
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.redirectUrl) {
         throw new Error(data.error || 'Unable to complete authorization.');

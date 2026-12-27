@@ -95,16 +95,33 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
 
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
+  let bodyBuffer;
+  if (hasBody) {
+    try {
+      bodyBuffer = await request.arrayBuffer();
+    } catch {
+      return jsonResponse({ error: 'Unable to read request body.' }, 400);
+    }
+  }
 
   let upstreamResponse;
-  try {
-    upstreamResponse = await fetch(targetUrl, {
-      method,
-      headers,
-      body: hasBody ? request.body : undefined,
-      redirect: 'manual',
-    });
-  } catch {
+  let lastFetchError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      upstreamResponse = await fetch(targetUrl, {
+        method,
+        headers,
+        body: hasBody ? bodyBuffer : undefined,
+        redirect: 'manual',
+      });
+      lastFetchError = null;
+      break;
+    } catch (err) {
+      lastFetchError = err;
+    }
+  }
+
+  if (lastFetchError || !upstreamResponse) {
     return new Response(
       JSON.stringify({ error: 'Upstream API is temporarily unavailable.' }),
       {
