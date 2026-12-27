@@ -69,6 +69,7 @@ function loadServerFirebaseConfig() {
   }
   const projectId = String(
     process.env.FIREBASE_PROJECT_ID ||
+      process.env.VITE_FIREBASE_PROJECT_ID ||
       process.env.GOOGLE_CLOUD_PROJECT ||
       process.env.GCLOUD_PROJECT ||
       fileConfig.projectId ||
@@ -77,10 +78,49 @@ function loadServerFirebaseConfig() {
   const firestoreDatabaseId = String(
     process.env.FIREBASE_DATABASE_ID ||
       process.env.FIRESTORE_DATABASE_ID ||
+      process.env.VITE_FIREBASE_DATABASE_ID ||
       fileConfig.firestoreDatabaseId ||
       '(default)'
   ).trim();
-  return { projectId, firestoreDatabaseId };
+  const apiKey = String(
+    process.env.FIREBASE_API_KEY ||
+      process.env.VITE_FIREBASE_API_KEY ||
+      fileConfig.apiKey ||
+      ''
+  ).trim();
+  const authDomain = String(
+    process.env.FIREBASE_AUTH_DOMAIN ||
+      process.env.VITE_FIREBASE_AUTH_DOMAIN ||
+      fileConfig.authDomain ||
+      ''
+  ).trim();
+  const storageBucket = String(
+    process.env.FIREBASE_STORAGE_BUCKET ||
+      process.env.VITE_FIREBASE_STORAGE_BUCKET ||
+      fileConfig.storageBucket ||
+      ''
+  ).trim();
+  const messagingSenderId = String(
+    process.env.FIREBASE_MESSAGING_SENDER_ID ||
+      process.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+      fileConfig.messagingSenderId ||
+      ''
+  ).trim();
+  const appId = String(
+    process.env.FIREBASE_APP_ID ||
+      process.env.VITE_FIREBASE_APP_ID ||
+      fileConfig.appId ||
+      ''
+  ).trim();
+  return {
+    apiKey,
+    authDomain,
+    projectId,
+    storageBucket,
+    messagingSenderId,
+    appId,
+    firestoreDatabaseId,
+  };
 }
 
 const firebaseConfig = loadServerFirebaseConfig();
@@ -578,6 +618,24 @@ async function computeAndPersistPlatformStats() {
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'isiform' });
+});
+
+// Public route: Firebase Web SDK client configuration (public by design, allows static
+// frontends built from public Git repos to hydrate Firebase config at runtime via API_ORIGIN).
+app.get('/api/public/firebase-config', (_req, res) => {
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    return res.status(404).json({ error: 'Firebase web configuration is not available.' });
+  }
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.json({
+    apiKey: firebaseConfig.apiKey,
+    authDomain: firebaseConfig.authDomain,
+    projectId: firebaseConfig.projectId,
+    storageBucket: firebaseConfig.storageBucket,
+    messagingSenderId: firebaseConfig.messagingSenderId,
+    appId: firebaseConfig.appId,
+    firestoreDatabaseId: firebaseConfig.firestoreDatabaseId || '(default)',
+  });
 });
 
 // Public route: lifetime count of all published forms ever released (active or inactive);

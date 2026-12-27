@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { Lock, ShieldCheck, LogIn, LogOut, AlertCircle, Check } from 'lucide-react';
-import { auth, signInWithGoogle, signOutUser } from '../firebase.js';
+import { auth, ensureFirebaseReady, signInWithGoogle, signOutUser } from '../firebase.js';
 
 export default function OAuthConsentPage() {
-  const [user, setUser] = useState(() => auth.currentUser);
+  const [user, setUser] = useState(() => auth?.currentUser || null);
   const [authReady, setAuthReady] = useState(false);
   const [loadingContext, setLoadingContext] = useState(true);
   const [context, setContext] = useState(null);
@@ -29,11 +29,25 @@ export default function OAuthConsentPage() {
 
   useEffect(() => {
     document.title = 'Authorize AI Assistant — isiform';
-    const unsub = onAuthStateChanged(auth, (current) => {
-      setUser(current);
-      setAuthReady(true);
+    let cancelled = false;
+    let unsub = null;
+
+    ensureFirebaseReady().then(({ auth: activeAuth }) => {
+      if (cancelled) return;
+      if (!activeAuth) {
+        setAuthReady(true);
+        return;
+      }
+      unsub = onAuthStateChanged(activeAuth, (current) => {
+        setUser(current);
+        setAuthReady(true);
+      });
     });
-    return () => unsub();
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, []);
 
   useEffect(() => {

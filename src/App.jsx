@@ -28,6 +28,7 @@ import {
 import {
   auth,
   db,
+  ensureFirebaseReady,
   OperationType,
   handleFirestoreError,
   signInWithGoogle,
@@ -658,132 +659,140 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       unsubWebhooks = null;
     };
 
-    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
-      cleanup();
-      submissionsHydratedRef.current = false;
-      seenSubmissionIdsRef.current.clear();
-      syncedOwnerEmailFormsRef.current.clear();
-      setUser(currentUser);
+    let cancelled = false;
+    let unsubAuth = null;
 
-      if (!currentUser) {
-        setCloudForms([]);
-        setCloudWorkspaces([]);
-        setCloudSubmissions([]);
-        setCloudWebhooks([]);
-        return;
-      }
+    ensureFirebaseReady().then(({ auth: activeAuth, db: activeDb }) => {
+      if (cancelled || !activeAuth || !activeDb) return;
 
-      unsubWorkspaces = onSnapshot(
-        query(collection(db, 'workspaces'), where('ownerId', '==', currentUser.uid)),
-        (snap) => {
-          setCloudWorkspaces(
-            snap.docs
-              .map((d) => d.data())
-              .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
-          );
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'workspaces')
-      );
+      unsubAuth = onAuthStateChanged(activeAuth, (currentUser) => {
+        cleanup();
+        submissionsHydratedRef.current = false;
+        seenSubmissionIdsRef.current.clear();
+        syncedOwnerEmailFormsRef.current.clear();
+        setUser(currentUser);
 
-      unsubForms = onSnapshot(
-        query(collection(db, 'forms'), where('ownerId', '==', currentUser.uid)),
-        (snap) => {
-          setCloudForms(
-            snap.docs
-              .map((d) => d.data())
-              .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-          );
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'forms')
-      );
+        if (!currentUser) {
+          setCloudForms([]);
+          setCloudWorkspaces([]);
+          setCloudSubmissions([]);
+          setCloudWebhooks([]);
+          return;
+        }
 
-      unsubSubs = onSnapshot(
-        query(collection(db, 'submissions'), where('ownerId', '==', currentUser.uid)),
-        (snap) => {
-          const allSubs = snap.docs
-            .map((d) => d.data())
-            .sort((a, b) =>
-              String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''))
+        unsubWorkspaces = onSnapshot(
+          query(collection(activeDb, 'workspaces'), where('ownerId', '==', currentUser.uid)),
+          (snap) => {
+            setCloudWorkspaces(
+              snap.docs
+                .map((d) => d.data())
+                .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
             );
-          setCloudSubmissions(allSubs);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'workspaces')
+        );
 
-          if (!submissionsHydratedRef.current) {
-            snap.docs.forEach((d) => seenSubmissionIdsRef.current.add(d.id));
-            submissionsHydratedRef.current = true;
-            return;
-          }
+        unsubForms = onSnapshot(
+          query(collection(activeDb, 'forms'), where('ownerId', '==', currentUser.uid)),
+          (snap) => {
+            setCloudForms(
+              snap.docs
+                .map((d) => d.data())
+                .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'forms')
+        );
 
-          const newlyAdded = [];
-          snap.docChanges().forEach((change) => {
-            if (change.type === 'added' && !seenSubmissionIdsRef.current.has(change.doc.id)) {
-              seenSubmissionIdsRef.current.add(change.doc.id);
-              newlyAdded.push(change.doc.data());
+        unsubSubs = onSnapshot(
+          query(collection(activeDb, 'submissions'), where('ownerId', '==', currentUser.uid)),
+          (snap) => {
+            const allSubs = snap.docs
+              .map((d) => d.data())
+              .sort((a, b) =>
+                String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''))
+              );
+            setCloudSubmissions(allSubs);
+
+            if (!submissionsHydratedRef.current) {
+              snap.docs.forEach((d) => seenSubmissionIdsRef.current.add(d.id));
+              submissionsHydratedRef.current = true;
+              return;
             }
-          });
 
-          if (newlyAdded.length === 0) return;
-
-          newlyAdded.forEach((sub) => {
-            const matchedForm = cloudFormsRef.current.find((f) => f.id === sub.formId);
-            const formTitle =
-              matchedForm?.title ||
-              (latestWorkingFormRef.current?.id === sub.formId
-                ? latestWorkingFormRef.current?.title
-                : '') ||
-              'Your form';
-
-            showToastRef.current?.(`New response · ${formTitle}`);
-
-            if (
-              browserNotificationsEnabledRef.current &&
-              typeof window !== 'undefined' &&
-              'Notification' in window &&
-              window.Notification.permission === 'granted'
-            ) {
-              try {
-                const notif = new window.Notification(`New response · ${formTitle}`, {
-                  body: `Reference ${sub.id || 'recorded'} just arrived. Click to view responses.`,
-                  icon: '/favicon.ico',
-                  tag: `isiform-sub-${sub.id || Date.now()}`,
-                });
-                notif.onclick = () => {
-                  try {
-                    window.focus();
-                  } catch {
-                    // Ignore focus errors
-                  }
-                  const targetForm = cloudFormsRef.current.find((f) => f.id === sub.formId);
-                  if (targetForm && latestWorkingFormRef.current?.id !== targetForm.id) {
-                    selectCloudFormRef.current?.(targetForm);
-                  }
-                  setShowLanding(false);
-                  setActiveTab('submissions');
-                  notif.close();
-                };
-              } catch {
-                // Ignore Notification constructor errors in restricted contexts
+            const newlyAdded = [];
+            snap.docChanges().forEach((change) => {
+              if (change.type === 'added' && !seenSubmissionIdsRef.current.has(change.doc.id)) {
+                seenSubmissionIdsRef.current.add(change.doc.id);
+                newlyAdded.push(change.doc.data());
               }
-            }
-          });
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'submissions')
-      );
+            });
 
-      unsubWebhooks = onSnapshot(
-        query(collection(db, 'webhooks'), where('ownerId', '==', currentUser.uid)),
-        (snap) => setCloudWebhooks(snap.docs.map((d) => d.data())),
-        (err) => handleFirestoreError(err, OperationType.LIST, 'webhooks')
-      );
+            if (newlyAdded.length === 0) return;
+
+            newlyAdded.forEach((sub) => {
+              const matchedForm = cloudFormsRef.current.find((f) => f.id === sub.formId);
+              const formTitle =
+                matchedForm?.title ||
+                (latestWorkingFormRef.current?.id === sub.formId
+                  ? latestWorkingFormRef.current?.title
+                  : '') ||
+                'Your form';
+
+              showToastRef.current?.(`New response · ${formTitle}`);
+
+              if (
+                browserNotificationsEnabledRef.current &&
+                typeof window !== 'undefined' &&
+                'Notification' in window &&
+                window.Notification.permission === 'granted'
+              ) {
+                try {
+                  const notif = new window.Notification(`New response · ${formTitle}`, {
+                    body: `Reference ${sub.id || 'recorded'} just arrived. Click to view responses.`,
+                    icon: '/favicon.ico',
+                    tag: `isiform-sub-${sub.id || Date.now()}`,
+                  });
+                  notif.onclick = () => {
+                    try {
+                      window.focus();
+                    } catch {
+                      // Ignore focus errors
+                    }
+                    const targetForm = cloudFormsRef.current.find((f) => f.id === sub.formId);
+                    if (targetForm && latestWorkingFormRef.current?.id !== targetForm.id) {
+                      selectCloudFormRef.current?.(targetForm);
+                    }
+                    setShowLanding(false);
+                    setActiveTab('submissions');
+                    notif.close();
+                  };
+                } catch {
+                  // Ignore Notification constructor errors in restricted contexts
+                }
+              }
+            });
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'submissions')
+        );
+
+        unsubWebhooks = onSnapshot(
+          query(collection(activeDb, 'webhooks'), where('ownerId', '==', currentUser.uid)),
+          (snap) => setCloudWebhooks(snap.docs.map((d) => d.data())),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'webhooks')
+        );
+      });
     });
 
     return () => {
+      cancelled = true;
       cleanup();
-      unsubAuth();
+      unsubAuth?.();
     };
   }, []);
 
   const ensureSignedInUser = async () => {
-    if (auth.currentUser) return auth.currentUser;
+    if (auth?.currentUser) return auth.currentUser;
     const res = await signInWithGoogle();
     if (res.needsStandaloneWindow) {
       setStandalonePromptUrl(res.standaloneUrl || getStandaloneBrowserUrl());
@@ -981,7 +990,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   const syncOwnerNotificationEndpoint = useCallback(
     async (targetFormId, enabledBool, authUser) => {
-      const activeUser = authUser || auth.currentUser;
+      const activeUser = authUser || auth?.currentUser;
       if (!activeUser || !targetFormId) return;
       try {
         const idToken = await activeUser.getIdToken();
@@ -1093,7 +1102,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     const trimmed = String(rawName || '').trim().slice(0, 80);
     if (!trimmed) return;
 
-    const currentUser = auth.currentUser;
+    const currentUser = auth?.currentUser;
     if (!currentUser) {
       const newId = `ws_${createShortId(8)}`;
       setLocalWorkspaces((prev) => [...prev, { id: newId, name: trimmed }]);
@@ -1139,7 +1148,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     const trimmed = String(rawName || '').trim().slice(0, 80);
     if (!trimmed) return;
 
-    const currentUser = auth.currentUser;
+    const currentUser = auth?.currentUser;
     if (!currentUser) {
       setLocalWorkspaces((prev) =>
         prev.map((w) => (w.id === wsId ? { ...w, name: trimmed } : w))
@@ -1185,7 +1194,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     if (!fallbackWs) return;
 
     const primaryId = workspaces[0]?.id || 'ws_personal';
-    const currentUser = auth.currentUser;
+    const currentUser = auth?.currentUser;
 
     if (!currentUser) {
       setLocalWorkspaces(remaining);
@@ -1225,7 +1234,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     const isPersistedCloud = cloudForms.some((f) => f.id === sourceForm.id);
     if (!isPersistedCloud) return;
 
-    const signedInUser = auth.currentUser || (await ensureSignedInUser());
+    const signedInUser = auth?.currentUser || (await ensureSignedInUser());
     if (!signedInUser) return;
 
     const isCurrentWorking = sourceForm.id === workingForm.id;
@@ -1322,7 +1331,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   const handleTogglePublishForm = async (formDoc) => {
     try {
-      const signedInUser = auth.currentUser || (await ensureSignedInUser());
+      const signedInUser = auth?.currentUser || (await ensureSignedInUser());
       if (!signedInUser) return;
 
       if (formDoc.status === 'PUBLISHED') {
@@ -1407,8 +1416,8 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       return;
     }
 
-    if (!auth.currentUser) return;
-    syncOwnerNotificationEndpoint(targetFormId, false, auth.currentUser);
+    if (!auth?.currentUser) return;
+    syncOwnerNotificationEndpoint(targetFormId, false, auth?.currentUser);
     try {
       await deleteDoc(doc(db, 'forms', targetFormId));
       if (workingForm.id === targetFormId) {
@@ -1425,7 +1434,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     setWorkingForm((prev) => ({ ...prev, settings: merged }));
     const exists =
       Boolean(workingForm.isPersisted) || cloudForms.some((f) => f.id === workingForm.id);
-    if (exists && auth.currentUser) {
+    if (exists && auth?.currentUser) {
       try {
         await updateDoc(doc(db, 'forms', workingForm.id), {
           settingsJson: JSON.stringify(merged),
@@ -1439,7 +1448,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   const handleToggleOwnerEmailNotifications = async (nextEnabled) => {
     const wantEnabled = Boolean(nextEnabled);
-    let activeUser = auth.currentUser;
+    let activeUser = auth?.currentUser;
     if (wantEnabled && !activeUser) {
       activeUser = await ensureSignedInUser();
       if (!activeUser) return;
@@ -1494,7 +1503,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     setWorkingForm((prev) => ({ ...prev, isClosed: closedBool }));
     const exists =
       Boolean(workingForm.isPersisted) || cloudForms.some((f) => f.id === workingForm.id);
-    if (exists && auth.currentUser) {
+    if (exists && auth?.currentUser) {
       try {
         await updateDoc(doc(db, 'forms', workingForm.id), {
           isClosed: closedBool,

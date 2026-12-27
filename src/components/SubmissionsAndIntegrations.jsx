@@ -164,7 +164,7 @@ export function SubmissionsPanel({
   }, [secretKeyInput]);
 
   const fetchProtectedFileResponse = async (fileKey) => {
-    const token = await auth.currentUser?.getIdToken();
+    const token = await auth?.currentUser?.getIdToken();
     if (!token) throw new Error('Please sign in again to download attachments.');
     const resp = await fetch(`/api/files?key=${encodeURIComponent(fileKey)}`, {
       method: 'GET',
