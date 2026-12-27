@@ -11,6 +11,11 @@ import {
   buildEmailBrandHeaderHtml,
   buildOwnerNotificationEmail,
 } from '../shared/email.js';
+import {
+  buildProtectedResourceMetadata,
+  buildAuthorizationServerMetadata,
+  resolvePublicOrigin,
+} from '../shared/oauth.js';
 
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
@@ -42,12 +47,26 @@ function getApiOrigin(env) {
   return String(env?.API_ORIGIN || '').trim().replace(/\/+$/, '');
 }
 
+function getPublicOrigin(incomingUrl) {
+  return resolvePublicOrigin({
+    currentOrigin: incomingUrl?.origin || '',
+  });
+}
+
+function buildBackendHeaders(_env, extra = {}, incomingUrl = null) {
+  return {
+    ...extra,
+    'X-Isiform-Public-Origin': getPublicOrigin(incomingUrl),
+  };
+}
+
 async function proxyApiRequest(request, env, extraHeaders = null) {
   const incomingUrl = new URL(request.url);
   const apiOrigin = getApiOrigin(env);
   if (!apiOrigin) {
     return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
   }
+  const publicOrigin = getPublicOrigin(incomingUrl);
   const targetUrl = `${apiOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
 
   const headers = new Headers();
@@ -62,15 +81,17 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
     }
   }
 
-  // Forward the true visitor IP and original host so backend rate limiting & logging work accurately
+  // Forward visitor IP and public origin so backend rate limiting, OAuth, and links never expose API_ORIGIN
   const clientIp = request.headers.get('CF-Connecting-IP');
   if (clientIp) {
     headers.set('CF-Connecting-IP', clientIp);
     const existingForwarded = request.headers.get('X-Forwarded-For');
     headers.set('X-Forwarded-For', existingForwarded ? `${existingForwarded}, ${clientIp}` : clientIp);
   }
-  headers.set('X-Forwarded-Host', incomingUrl.host);
-  headers.set('X-Forwarded-Proto', incomingUrl.protocol.replace(':', ''));
+  const publicParsed = new URL(publicOrigin);
+  headers.set('X-Forwarded-Host', publicParsed.host);
+  headers.set('X-Forwarded-Proto', publicParsed.protocol.replace(':', ''));
+  headers.set('X-Isiform-Public-Origin', publicOrigin);
 
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
@@ -98,8 +119,14 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
 
   const responseHeaders = new Headers();
   for (const [key, value] of upstreamResponse.headers.entries()) {
-    if (!HOP_BY_HOP_RESPONSE_HEADERS.has(key.toLowerCase())) {
-      responseHeaders.set(key, value);
+    const lowerKey = key.toLowerCase();
+    if (!HOP_BY_HOP_RESPONSE_HEADERS.has(lowerKey)) {
+      // Rewrite any upstream Location header pointing at the hidden backend origin back to the public origin
+      if (lowerKey === 'location' && value.startsWith(apiOrigin)) {
+        responseHeaders.set(key, `${publicOrigin}${value.slice(apiOrigin.length)}`);
+      } else {
+        responseHeaders.set(key, value);
+      }
     }
   }
 
@@ -154,7 +181,7 @@ async function handleFileUpload(request, env, formId) {
   try {
     formCheck = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers: buildBackendHeaders(env, { Accept: 'application/json' }, new URL(request.url)),
     });
   } catch {
     return jsonResponse({ error: 'Unable to verify form status right now.' }, 502);
@@ -267,10 +294,14 @@ async function handleFileDownload(request, env) {
   try {
     verifyResp = await fetch(`${apiOrigin}/api/forms/${encodeURIComponent(formId)}/verify-owner`, {
       method: 'GET',
-      headers: {
-        Authorization: authHeader,
-        Accept: 'application/json',
-      },
+      headers: buildBackendHeaders(
+        env,
+        {
+          Authorization: authHeader,
+          Accept: 'application/json',
+        },
+        new URL(request.url)
+      ),
     });
   } catch {
     return jsonResponse({ error: 'Unable to verify file permissions.' }, 502);
@@ -561,7 +592,7 @@ async function handleReceiptEmail(request, env) {
   try {
     formCheck = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers: buildBackendHeaders(env, { Accept: 'application/json' }, new URL(request.url)),
     });
   } catch {
     return jsonResponse({ error: 'Unable to verify form status.' }, 502);
@@ -698,10 +729,14 @@ async function handleOwnerNotificationConfig(request, env, formId) {
   try {
     verifyResp = await fetch(`${apiOrigin}/api/forms/${encodeURIComponent(formId)}/verify-owner`, {
       method: 'GET',
-      headers: {
-        Authorization: authHeader,
-        Accept: 'application/json',
-      },
+      headers: buildBackendHeaders(
+        env,
+        {
+          Authorization: authHeader,
+          Accept: 'application/json',
+        },
+        new URL(request.url)
+      ),
     });
   } catch {
     return jsonResponse({ error: 'Unable to verify form ownership.' }, 502);
@@ -755,11 +790,15 @@ async function handleOwnerNotificationConfig(request, env, formId) {
   // Best-effort sync with backend server.js (tolerates older backend revisions seamlessly)
   fetch(`${apiOrigin}/api/forms/${encodeURIComponent(formId)}/owner-notification`, {
     method: 'PUT',
-    headers: {
-      Authorization: authHeader,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    headers: buildBackendHeaders(
+      env,
+      {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      new URL(request.url)
+    ),
     body: JSON.stringify({ enabled }),
   }).catch(() => {});
 
@@ -799,7 +838,7 @@ async function dispatchOwnerNotificationInWorker({
     try {
       const formResp = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: buildBackendHeaders(env, { Accept: 'application/json' }),
       });
       if (formResp.ok) {
         formData = await formResp.json().catch(() => null);
@@ -907,7 +946,7 @@ async function handlePublicFormPage(request, env, formId) {
       try {
         formResp = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: buildBackendHeaders(env, { Accept: 'application/json' }, url),
           signal: controller.signal,
         });
       } finally {
@@ -972,6 +1011,104 @@ export default {
 
     if (url.pathname === '/api/public/receipt-email' && method === 'POST') {
       return handleReceiptEmail(request, env);
+    }
+
+    // OAuth 2.1 Discovery (RFC 9728 Protected Resource Metadata + RFC 8414 Authorization Server Metadata)
+    if (
+      url.pathname === '/.well-known/oauth-protected-resource' ||
+      url.pathname.startsWith('/.well-known/oauth-protected-resource/')
+    ) {
+      const corsHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, MCP-Protocol-Version, Accept',
+      };
+      if (method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+      const suffix = url.pathname
+        .slice('/.well-known/oauth-protected-resource'.length)
+        .replace(/^\/+/, '');
+      const resourcePath = suffix ? `/${suffix}` : '/api/ai/mcp';
+      const publicOrigin = getPublicOrigin(url);
+      return new Response(
+        JSON.stringify(
+          buildProtectedResourceMetadata({
+            baseUrl: publicOrigin,
+            resourcePath,
+          })
+        ),
+        {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        }
+      );
+    }
+
+    if (
+      url.pathname === '/.well-known/oauth-authorization-server' ||
+      url.pathname.startsWith('/.well-known/oauth-authorization-server/') ||
+      url.pathname === '/.well-known/openid-configuration'
+    ) {
+      const corsHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, MCP-Protocol-Version, Accept',
+      };
+      if (method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+      const publicOrigin = getPublicOrigin(url);
+      return new Response(
+        JSON.stringify(
+          buildAuthorizationServerMetadata({
+            baseUrl: publicOrigin,
+          })
+        ),
+        {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        }
+      );
+    }
+
+    // OAuth 2.1 backend protocol routes (DCR, token exchange/refresh, revocation)
+    if (
+      url.pathname === '/oauth/register' ||
+      url.pathname === '/oauth/token' ||
+      url.pathname === '/oauth/revoke'
+    ) {
+      return proxyApiRequest(request, env);
+    }
+
+    // OAuth 2.1 interactive browser consent screen (React SPA)
+    if (url.pathname === '/oauth/authorize' && (method === 'GET' || method === 'HEAD')) {
+      const indexRequest = new Request(new URL('/index.html', url.origin).toString(), {
+        method: 'GET',
+        headers: { Accept: 'text/html' },
+      });
+      const assetResp = await env.ASSETS.fetch(indexRequest);
+      const headers = new Headers(assetResp.headers);
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      headers.set('X-Frame-Options', 'DENY');
+      headers.set('Referrer-Policy', 'no-referrer');
+      headers.set('Cache-Control', 'no-store');
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      if (method === 'HEAD') {
+        return new Response(null, { status: assetResp.ok ? 200 : assetResp.status, headers });
+      }
+      return new Response(assetResp.body, {
+        status: assetResp.ok ? 200 : assetResp.status,
+        headers,
+      });
     }
 
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {

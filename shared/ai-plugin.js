@@ -646,14 +646,34 @@ export function buildOpenApiSpec({ baseUrl = DEFAULT_PUBLIC_ORIGIN } = {}) {
         description: 'isiform API Server',
       },
     ],
-    security: [{ BearerAuth: [] }],
+    security: [
+      { OAuth2: ['forms:read', 'forms:write', 'submissions:read'] },
+      { BearerAuth: [] },
+    ],
     components: {
       securitySchemes: {
+        OAuth2: {
+          type: 'oauth2',
+          description:
+            'Standard OAuth 2.1 with PKCE (recommended for Gemini Connected Apps, ChatGPT, and Claude).',
+          flows: {
+            authorizationCode: {
+              authorizationUrl: `${cleanBase}/oauth/authorize`,
+              tokenUrl: `${cleanBase}/oauth/token`,
+              refreshUrl: `${cleanBase}/oauth/token`,
+              scopes: {
+                'forms:read': 'View forms, question schemas, and the 41-block catalog.',
+                'forms:write': 'Create, edit, validate, and publish forms (never deletes forms).',
+                'submissions:read': 'Read non-E2EE form submissions and workflow statuses.',
+              },
+            },
+          },
+        },
         BearerAuth: {
           type: 'http',
           scheme: 'bearer',
           description:
-            'Paste an isiform AI Access Token (isf_ai_...) generated inside Settings & Webhooks → AI Plugin & Agents.',
+            'Paste an isiform Personal AI Access Token (isf_ai_...) generated inside Settings → AI Plugin & Agents.',
         },
       },
       schemas: {
@@ -869,8 +889,15 @@ export function buildAiPluginManifest({ baseUrl = DEFAULT_PUBLIC_ORIGIN } = {}) 
     description_for_model:
       'Use this plugin to help users design, edit, validate, publish, and review forms on isiform. Call getIsiformCatalog first when unsure about field types or operators. Prefer the simplified fields array for creating or appending fields, and respect E2EE encryption flags when reading submissions.',
     auth: {
-      type: 'user_http',
-      authorization_type: 'bearer',
+      type: 'oauth',
+      authorization_url: `${cleanBase}/oauth/authorize`,
+      token_url: `${cleanBase}/oauth/token`,
+      registration_url: `${cleanBase}/oauth/register`,
+      revocation_url: `${cleanBase}/oauth/revoke`,
+      metadata_url: `${cleanBase}/.well-known/oauth-authorization-server`,
+      protected_resource_metadata_url: `${cleanBase}/.well-known/oauth-protected-resource/api/ai/mcp`,
+      scopes: ['forms:read', 'forms:write', 'submissions:read'],
+      fallback_bearer_token: 'isf_ai_...',
     },
     api: {
       type: 'openapi',
@@ -879,12 +906,12 @@ export function buildAiPluginManifest({ baseUrl = DEFAULT_PUBLIC_ORIGIN } = {}) 
     },
     mcp: {
       transport: 'streamable-http',
+      protocol_versions: ['2025-06-18', '2025-03-26'],
       url: `${cleanBase}/api/ai/mcp`,
-      auth: 'Bearer isf_ai_...',
+      auth: 'OAuth 2.1 (PKCE + DCR) or Bearer isf_ai_...',
     },
-    logo_url: `${cleanBase}/favicon.ico`,
-    contact_email: 'hello@isiform.dev',
-    legal_info_url: `${cleanBase}/`,
+    logo_url: `${cleanBase}/isiform-logo.png`,
+    legal_info_url: 'https://github.com/al-the/isiform/blob/main/TERMS.md',
   };
 }
 

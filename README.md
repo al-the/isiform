@@ -30,10 +30,11 @@ Built and maintained by **Malim AI Labs Social Enterprise**.
   - **Prefilled & Locked URLs**: Populate fields via `?prefill_<questionId>=value&lock_<questionId>=1` with read-only locks.
   - **Receipts, Email Copies, File Uploads & Non-PII Status Tracking**: Supports respondent file attachments up to 10 MB, automatic email receipt copies when an email field is filled, Reference IDs (`sub_...`), downloadable `.txt` receipts, a live published-form privacy disclaimer, and a public status tracker (`/track/:submissionId`).
   - **Signed Webhooks**: HMAC-SHA256 signed webhook deliveries with test triggers and delivery logs.
-- **AI Form Designer & Agent Integrations (`shared/ai-plugin.js`, `plugins/`)**
-  - Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, and any **MCP** or **OpenAPI 3.1** agent to design, validate, edit, publish, and inspect forms.
-  - Supports **Remote Streamable HTTP MCP** (`/api/ai/mcp`), a **local stdio MCP bridge** (`plugins/mcp-server/index.js`), **OpenAPI 3.1 Actions** (`/api/ai/openapi.json`), **Gemini API function calling** (`plugins/gemini/gemini-tools.json`), and a **REST v1 API** (`/api/ai/v1/*`).
-  - Uses revocable, SHA-256-hashed personal AI access tokens (`isf_ai_...`) with strict safety guarantees—no destructive form deletion via AI and zero plaintext leakage for E2EE forms.
+- **AI Form Designer & Agent Integrations (`shared/ai-plugin.js`, `shared/oauth.js`, `plugins/`)**
+  - Connect **Gemini Connected Apps (MCP Dev Mode)**, **OpenAI (ChatGPT & Codex)**, **Claude & Claude Code**, **Cursor**, **Antigravity**, and any **MCP** or **OpenAPI 3.1** agent to design, validate, edit, publish, and inspect forms.
+  - Full **OAuth 2.1 + PKCE (`S256`)** server with RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, RFC 7591 Dynamic Client Registration, rotating refresh tokens, and an interactive `/oauth/authorize` consent page.
+  - Includes a portable **OpenAI / Codex + Claude Code plugin bundle** (`plugins/isiform-plugin/`), **Remote Streamable HTTP MCP** (`/api/ai/mcp`), a **local stdio MCP bridge** (`plugins/mcp-server/index.js`), **OpenAPI 3.1 Actions** (`/api/ai/openapi.json`), **Gemini API function calling** (`plugins/gemini/gemini-tools.json`), and revocable personal AI access tokens (`isf_ai_...`).
+  - Strict safety guarantees—scoped permissions (`forms:read`, `forms:write`, `submissions:read`), no destructive form deletion via AI, and zero plaintext leakage for E2EE forms.
 
 ---
 
@@ -45,23 +46,26 @@ Built and maintained by **Malim AI Labs Social Enterprise**.
 
 ## AI Form Designer Integration
 
-Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any **MCP** / **OpenAPI 3.1** agent to your isiform workspace:
+Connect **Gemini Connected Apps**, **OpenAI (ChatGPT & Codex)**, **Claude & Claude Code**, **Cursor**, **Antigravity**, or any **MCP** / **OpenAPI 3.1** agent to your isiform workspace:
 
-1. Open any form → **Settings → AI Plugin & Agents** and generate a personal **`isf_ai_...`** access token (stored SHA-256 hashed, revocable anytime).
-2. Point your AI client to the endpoint for your platform:
+1. **OAuth 2.1 (Recommended):** Paste `https://isiform.dev/api/ai/mcp` into Gemini Connectors (`+ Custom`), Claude, or ChatGPT/Codex. Sign in on `/oauth/authorize` to approve scoped permissions (`forms:read`, `forms:write`, `submissions:read`).
+2. **Pre-registered OAuth Clients or Personal Tokens:** Open any form → **Settings → AI Plugin & Agents** to manage connected AI apps, create optional OAuth Client ID/Secret pairs for Gemini Dev Mode, or generate personal **`isf_ai_...`** tokens for CLI scripts.
 
 | Standard / Platform | Endpoint | Auth |
 | --- | --- | --- |
+| Remote Streamable HTTP MCP Server | `https://isiform.dev/api/ai/mcp` | **OAuth 2.1 (PKCE S256)** or `Bearer isf_ai_...` |
+| OAuth Protected Resource Metadata (RFC 9728) | `https://isiform.dev/.well-known/oauth-protected-resource` | Public |
+| OAuth Authorization Server Metadata (RFC 8414) | `https://isiform.dev/.well-known/oauth-authorization-server` | Public |
+| OAuth Dynamic Client Registration (RFC 7591) | `https://isiform.dev/oauth/register` | Public |
 | Universal AI Manifest | `https://isiform.dev/api/ai/manifest.json` | Public |
-| OpenAPI 3.1 Spec (ChatGPT Actions, LangChain, n8n) | `https://isiform.dev/api/ai/openapi.json` | Public spec; Bearer for calls |
+| OpenAPI 3.1 Spec (ChatGPT Actions, LangChain, n8n) | `https://isiform.dev/api/ai/openapi.json` | Public spec; OAuth 2.1 or Bearer for calls |
 | Block & DSL Catalog (41 block types) | `https://isiform.dev/api/ai/catalog` | Public |
-| Remote Streamable HTTP MCP Server | `https://isiform.dev/api/ai/mcp` | `Authorization: Bearer isf_ai_...` |
-| REST v1 Form Designer API | `https://isiform.dev/api/ai/v1/forms` | `Authorization: Bearer isf_ai_...` |
+| REST v1 Form Designer API | `https://isiform.dev/api/ai/v1/forms` | OAuth 2.1 (`isf_oat_...`) or `Bearer isf_ai_...` |
 
 - **Step-by-step guide:** [Section 11 of `GUIDE.md`](GUIDE.md#11-ai-form-designer--agent-integrations)
-- **Platform setup docs:** [`plugins/README.md`](plugins/README.md) · [ChatGPT Custom GPT](plugins/chatgpt/custom-gpt-instructions.md) · [Gemini CLI / Antigravity / API](plugins/gemini/extension-guide.md) · [stdio MCP bridge](plugins/mcp-server/index.js)
+- **Platform setup docs & plugin bundle:** [`plugins/README.md`](plugins/README.md) · [Portable OpenAI & Claude Code Plugin](plugins/isiform-plugin/) · [Gemini Connected Apps & CLI](plugins/gemini/extension-guide.md) · [OpenAI / ChatGPT Custom GPT](plugins/chatgpt/custom-gpt-instructions.md) · [stdio MCP bridge](plugins/mcp-server/index.js)
 
-> **Privacy note:** AI tokens cannot mint/revoke other tokens, form deletion is excluded from the AI API (use `isClosed`), and submissions on E2EE forms return `encrypted: true` with `responses: null`.
+> **Privacy note:** AI tokens and OAuth grants cannot mint/revoke credentials, form deletion is excluded from the AI API (use `isClosed`), and submissions on E2EE forms return `encrypted: true` with `responses: null`.
 
 ---
 
@@ -72,7 +76,7 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 | `npm run dev` | Start Vite development server |
 | `npm run build` | Validate `ROADMAP.md`, sync `public/roadmap.xml`, and build production frontend into `dist/` |
 | `npm start` | Start Express API & static file server |
-| `npm test` | Run unit tests for the form engine (`shared/engine.test.js`), rich inline text (`shared/richText.test.js`), AI plugin (`shared/ai-plugin.test.js`), and roadmap ledger (`shared/roadmap.test.js`) |
+| `npm test` | Run unit tests for the form engine, rich inline text, AI plugin, OAuth 2.1/MCP discovery, email alerts, and roadmap ledger |
 | `npm run sync:roadmap` | Regenerate `public/roadmap.xml` from `ROADMAP.md` |
 | `npm run check:roadmap` | Validate `ROADMAP.md` schema and verify `public/roadmap.xml` parity |
 | `npm run lint:rules` | Lint `firestore.rules` with Firebase security rules ESLint plugin |
@@ -91,6 +95,10 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 │   ├── richText.test.js    # Unit tests for layout rich formatting & URL validation
 │   ├── ai-plugin.js        # AI catalog, spec compiler, OpenAPI 3.1 & MCP tool definitions
 │   ├── ai-plugin.test.js   # Unit tests for AI plugin compilation & validation
+│   ├── oauth.js            # Isomorphic OAuth 2.1, PKCE S256 & MCP discovery metadata helpers
+│   ├── oauth.test.js       # Unit tests for OAuth 2.1, PKCE, redirect safety & plugin manifests
+│   ├── email.js            # Email receipt & owner alert template helpers
+│   ├── email.test.js       # Unit tests for email builders
 │   ├── roadmap.js          # Isomorphic ROADMAP.md parser, schema validator & XML builder
 │   ├── roadmap.test.js     # Unit tests for roadmap ledger & XML parity
 │   └── templates.js        # Built-in form & quiz template gallery
@@ -100,13 +108,15 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 │   └── git-hooks/          # Local pre-commit hook enforcing ROADMAP.md updates
 ├── plugins/
 │   ├── README.md           # Quick endpoints & multi-platform AI setup index
-│   ├── chatgpt/            # Custom GPT Actions instructions
-│   ├── gemini/             # Gemini CLI / Antigravity guide & function declarations
+│   ├── isiform-plugin/     # Portable OpenAI (ChatGPT/Codex) & Claude Code plugin bundle
+│   ├── chatgpt/            # OpenAI Plugins & Custom GPT Actions instructions
+│   ├── gemini/             # Gemini Connected Apps, Dev Mode, CLI & API guide
 │   └── mcp-server/         # Standalone stdio MCP bridge
 ├── src/
 │   ├── components/
 │   │   ├── LandingPage.jsx
 │   │   ├── RoadmapPage.jsx # Dedicated /roadmap public transparency & timeline page
+│   │   ├── OAuthConsentPage.jsx # Interactive OAuth 2.1 consent screen (/oauth/authorize)
 │   │   ├── WorkspaceSidebar.jsx # Multi-workspace switcher & form actions drawer
 │   │   ├── BlockStreamEditor.jsx
 │   │   ├── RichTextBlock.jsx # Desktop rich formatting & hyperlinking for layout blocks
@@ -120,7 +130,8 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 │   ├── firebase.js
 │   └── index.css
 ├── public/                 # Static assets & auto-synced roadmap.xml served at /
-├── server.js               # Express API, AI/MCP endpoints, webhooks & static host
+├── worker/index.js         # Cloudflare Edge Worker (SPA, OG previews, OAuth discovery & proxy)
+├── server.js               # Express API, OAuth 2.1, AI/MCP endpoints, webhooks & static host
 ├── firestore.rules         # Cloud Firestore security rules
 └── firebase-blueprint.json # Firestore data model schema
 ```

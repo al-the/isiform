@@ -1,7 +1,28 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+const localConfigModules = import.meta.glob('../firebase-applet-config.json', { eager: true });
+const fileFirebaseConfig =
+  localConfigModules['../firebase-applet-config.json']?.default ||
+  localConfigModules['../firebase-applet-config.json'] ||
+  {};
+
+const firebaseConfig = {
+  apiKey: import.meta.env?.VITE_FIREBASE_API_KEY || fileFirebaseConfig.apiKey || '',
+  authDomain: import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN || fileFirebaseConfig.authDomain || '',
+  projectId: import.meta.env?.VITE_FIREBASE_PROJECT_ID || fileFirebaseConfig.projectId || '',
+  storageBucket:
+    import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET || fileFirebaseConfig.storageBucket || '',
+  messagingSenderId:
+    import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    fileFirebaseConfig.messagingSenderId ||
+    '',
+  appId: import.meta.env?.VITE_FIREBASE_APP_ID || fileFirebaseConfig.appId || '',
+  firestoreDatabaseId:
+    import.meta.env?.VITE_FIREBASE_DATABASE_ID ||
+    fileFirebaseConfig.firestoreDatabaseId ||
+    '(default)',
+};
 
 // Normalize 127.0.0.1 to localhost on page load so Firebase Auth domain matching succeeds
 if (typeof window !== 'undefined' && window.location.hostname === '127.0.0.1') {
@@ -11,7 +32,10 @@ if (typeof window !== 'undefined' && window.location.hostname === '127.0.0.1') {
 }
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
 export const auth = getAuth(app);
 
 export const OperationType = Object.freeze({

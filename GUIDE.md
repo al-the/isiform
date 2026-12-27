@@ -284,23 +284,40 @@ For everyday forms (like an event RSVP, book order, or fun quiz), you can leave 
 
 ## 11. AI Form Designer & Agent Integrations
 
-Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any **MCP** / **OpenAPI 3.1** agent directly to isiform so AI can design, inspect, validate, update, and publish forms on your behalf.
+Connect **Gemini Connected Apps**, **OpenAI (ChatGPT & Codex)**, **Claude & Claude Code**, **Cursor**, **Antigravity**, or any **MCP** / **OpenAPI 3.1** agent directly to isiform so AI can design, inspect, validate, update, and publish forms on your behalf.
 
-### Step 1: Generate a Personal AI Access Token
+*(Tip: Replace `https://isiform.dev` below with your own domain if you are self-hosting isiform.)*
+
+### Option 1: One-Click OAuth 2.1 Connection (Recommended)
+
+isiform supports standard **OAuth 2.1 + PKCE (`S256`)** with automatic MCP discovery (`/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`).
+
+#### Gemini Connected Apps (Custom MCP / Dev Mode)
+1. In **Gemini**, open **Connectors → `+ Custom`** and paste:
+   ```text
+   https://isiform.dev/api/ai/mcp
+   ```
+2. Click **Next**. Gemini opens isiform's consent page (`/oauth/authorize`).
+3. Sign in with Google, choose which permissions to grant (`forms:read`, `forms:write`, `submissions:read`), and click **Allow access**.
+4. *(Optional Dev Mode)* If you prefer supplying your own Client ID and Secret under **Additional settings → Show more**, create one in **isiform → Settings → AI Plugin & Agents → OAuth Clients**.
+
+#### OpenAI (ChatGPT & Codex) & Claude / Claude Code Plugins
+- **Portable Plugin Bundle:** Load the ready-made [`plugins/isiform-plugin/`](plugins/isiform-plugin/) folder in **Codex** or **Claude Code** (`claude --plugin-dir ./plugins/isiform-plugin`), or register the remote MCP URL `https://isiform.dev/api/ai/mcp` directly in Claude / ChatGPT Connectors.
+- **Claude Code Quick Command:** Once loaded, type `/design-form` followed by a description of the form you want to build.
+- **Disconnect anytime:** Open **Settings → AI Plugin & Agents → Connected AI Apps** to view or revoke any authorized assistant in one click.
+
+---
+
+### Option 2: Personal AI Access Tokens (CLI, Scripts & Custom GPT Actions)
 
 1. Sign in to **isiform** and open any form.
 2. Go to **Settings → AI Plugin & Agents**.
 3. Under **Personal AI Access Tokens**, enter a label (for example, `Gemini CLI` or `ChatGPT Custom GPT`) and click **Generate token**.
 4. Copy your new **`isf_ai_...`** token right away—it is shown **only once** and stored **SHA-256 hashed** server-side.
-5. You can revoke any token immediately from the same table.
 
-*(Tip: Replace `https://isiform.dev` below with your own domain if you are self-hosting isiform.)*
+#### Gemini CLI, Antigravity & Local MCP Config
 
-### Step 2: Connect Your AI Platform
-
-#### Option A: Gemini CLI, Antigravity, Claude & Cursor (MCP)
-
-**Remote Streamable HTTP MCP** (recommended—no local script needed):
+**Remote Streamable HTTP MCP** (no local script needed):
 
 ```json
 {
@@ -332,7 +349,7 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
 }
 ```
 
-#### Option B: ChatGPT Custom GPT Actions
+#### ChatGPT Custom GPT Actions (OpenAPI 3.1)
 
 1. In ChatGPT, open **Explore GPTs → Create → Configure**.
 2. Scroll to **Actions → Create new action** and click **Import from URL**.
@@ -340,39 +357,42 @@ Connect **ChatGPT**, **Gemini**, **Claude**, **Cursor**, **Antigravity**, or any
    ```text
    https://isiform.dev/api/ai/openapi.json
    ```
-4. Under **Authentication**, choose **API Key**, set **Auth Type** to **Bearer**, and paste your `isf_ai_...` token.
-5. Click **Save**. For recommended system instructions, see [`plugins/chatgpt/custom-gpt-instructions.md`](plugins/chatgpt/custom-gpt-instructions.md).
+4. Under **Authentication**, configure **OAuth** (using `/oauth/authorize` and `/oauth/token` with a client created in Settings) or choose **API Key → Bearer** and paste your `isf_ai_...` token.
+5. Click **Save**. For recommended instructions, see [`plugins/chatgpt/custom-gpt-instructions.md`](plugins/chatgpt/custom-gpt-instructions.md).
 
-#### Option C: Gemini API Function Calling & Custom Agents (REST v1)
+#### Gemini API Function Calling & Custom Agents (REST v1)
 
-For custom apps, LangChain, n8n, or `@google/genai` function calling, use the declarations in [`plugins/gemini/gemini-tools.json`](plugins/gemini/gemini-tools.json) (walkthrough in [`plugins/gemini/extension-guide.md`](plugins/gemini/extension-guide.md)) or call the REST endpoints directly:
+For custom apps, LangChain, n8n, or `@google/genai` function calling, use the declarations in [`plugins/gemini/gemini-tools.json`](plugins/gemini/gemini-tools.json) (walkthrough in [`plugins/gemini/extension-guide.md`](plugins/gemini/extension-guide.md)) or call the endpoints directly:
 
 | Endpoint | Purpose | Auth |
 | --- | --- | --- |
+| `GET /.well-known/oauth-protected-resource` | RFC 9728 MCP OAuth discovery | Public |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 OAuth server metadata | Public |
+| `POST /oauth/register` | RFC 7591 Dynamic Client Registration | Public |
 | `GET /api/ai/manifest.json` | Universal AI plugin manifest | Public |
-| `GET /api/ai/openapi.json` | OpenAPI 3.1 specification | Public spec; Bearer for calls |
+| `GET /api/ai/openapi.json` | OpenAPI 3.1 specification | Public spec; OAuth 2.1 or Bearer for calls |
 | `GET /api/ai/catalog` | Full block & DSL catalog (41 block types) | Public |
-| `POST /api/ai/mcp` | Remote Streamable HTTP MCP server | `Bearer isf_ai_...` |
-| `GET /api/ai/v1/forms` | List your forms | `Bearer isf_ai_...` |
-| `POST /api/ai/v1/forms` | Create a new form | `Bearer isf_ai_...` |
-| `GET /api/ai/v1/forms/:formId` | Fetch a form definition | `Bearer isf_ai_...` |
-| `PATCH /api/ai/v1/forms/:formId` | Update or append fields on a form | `Bearer isf_ai_...` |
-| `POST /api/ai/v1/forms/:formId/validate` | Validate a form specification | `Bearer isf_ai_...` |
-| `POST /api/ai/v1/forms/:formId/publish` | Publish a draft form live | `Bearer isf_ai_...` |
-| `GET /api/ai/v1/forms/:formId/submissions` | List form submissions (E2EE-safe) | `Bearer isf_ai_...` |
+| `POST /api/ai/mcp` | Remote Streamable HTTP MCP server | OAuth 2.1 (`isf_oat_...`) or `Bearer isf_ai_...` |
+| `GET /api/ai/v1/forms` | List your forms | OAuth 2.1 or `Bearer isf_ai_...` |
+| `POST /api/ai/v1/forms` | Create a new form | OAuth 2.1 or `Bearer isf_ai_...` |
+| `GET /api/ai/v1/forms/:formId` | Fetch a form definition | OAuth 2.1 or `Bearer isf_ai_...` |
+| `PATCH /api/ai/v1/forms/:formId` | Update or append fields on a form | OAuth 2.1 or `Bearer isf_ai_...` |
+| `POST /api/ai/v1/forms/:formId/validate` | Validate a form specification | OAuth 2.1 or `Bearer isf_ai_...` |
+| `POST /api/ai/v1/forms/:formId/publish` | Publish a draft form live | OAuth 2.1 or `Bearer isf_ai_...` |
+| `GET /api/ai/v1/forms/:formId/submissions` | List form submissions (E2EE-safe) | OAuth 2.1 or `Bearer isf_ai_...` |
 
 ### Available AI Tools
 
-| MCP Tool | OpenAPI Operation | What it does |
-| --- | --- | --- |
-| `isiform_get_catalog` | `getIsiformCatalog` | Returns available block types, aliases, and conditional operators |
-| `isiform_list_forms` | `listForms` | Lists forms in your workspace |
-| `isiform_get_form` | `getForm` | Reads a form's structure, status, and settings |
-| `isiform_create_form` | `createForm` | Creates a new form from a simplified `fields` spec or raw blocks |
-| `isiform_update_form` | `updateForm` | Updates title/blocks, appends new fields (`appendFields`), or toggles `isClosed` |
-| `isiform_validate_form` | `validateFormSpec` | Validates complex form specs before saving |
-| `isiform_publish_form` | `publishForm` | Promotes a draft to the live `/r/<formId>` link |
-| `isiform_list_submissions` | `listFormSubmissions` | Lists submissions for a form (returns encrypted metadata only on E2EE forms) |
+| MCP Tool | OpenAPI Operation | Required Scope | What it does |
+| --- | --- | --- | --- |
+| `isiform_get_catalog` | `getIsiformCatalog` | Public | Returns available block types, aliases, and conditional operators |
+| `isiform_list_forms` | `listForms` | `forms:read` | Lists forms in your workspace |
+| `isiform_get_form` | `getForm` | `forms:read` | Reads a form's structure, status, and settings |
+| `isiform_create_form` | `createForm` | `forms:write` | Creates a new form from a simplified `fields` spec or raw blocks |
+| `isiform_update_form` | `updateForm` | `forms:write` | Updates title/blocks, appends new fields (`appendFields`), or toggles `isClosed` |
+| `isiform_validate_form` | `validateFormSpec` | `forms:read` | Validates complex form specs before saving |
+| `isiform_publish_form` | `publishForm` | `forms:write` | Promotes a draft to the live `/r/<formId>` link |
+| `isiform_list_submissions` | `listFormSubmissions` | `submissions:read` | Lists submissions for a form (returns encrypted metadata only on E2EE forms) |
 
 ### Starter Prompts You Can Copy
 
@@ -383,8 +403,9 @@ For custom apps, LangChain, n8n, or `@google/genai` function calling, use the de
 
 ### Privacy & Security Guarantees
 
-- **Hashed & revocable tokens:** Personal tokens (`isf_ai_...`) are stored only as SHA-256 hashes in server-only Firestore (`_ai_tokens`) and can be revoked anytime.
-- **No token escalation:** AI tokens **cannot** list, mint, or revoke other AI tokens (a Firebase ID token is required via the isiform UI).
+- **Standard OAuth 2.1 with PKCE:** Connected AI assistants use single-use PKCE (`S256`) authorization codes, scoped permissions, rotating refresh tokens with reuse detection, and instant revocation from your Settings panel.
+- **Hashed & revocable tokens:** OAuth tokens and personal tokens (`isf_ai_...`) are stored only as SHA-256 hashes in server-only Firestore collections and can be revoked anytime.
+- **No credential escalation:** AI tokens and OAuth grants **cannot** list, mint, or revoke other tokens or OAuth clients (a Firebase sign-in session in the isiform UI is required).
 - **No destructive deletion:** Deleting forms is intentionally excluded from the AI API—agents can only close or reopen forms via `isClosed`.
 - **Zero-knowledge E2EE preserved:** When an agent lists submissions on an E2EE-enabled form, answers are returned as `encrypted: true` with `responses: null`. You still decrypt them locally in your browser using your `.txt` secret key.
 

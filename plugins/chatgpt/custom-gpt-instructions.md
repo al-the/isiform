@@ -1,13 +1,35 @@
-# ChatGPT Custom GPT Setup (isiform AI Form Designer)
+# OpenAI (ChatGPT & Codex) Setup (isiform AI Form Designer)
 
-Connect ChatGPT to your isiform account in 2 minutes so it can design, validate, edit, publish, and inspect forms directly.
+Connect **OpenAI Plugins (Codex & ChatGPT)** or **ChatGPT Custom GPT Actions** to your isiform workspace so AI can design, validate, edit, publish, and inspect forms directly.
 
-## 1. Generate an AI Access Token
-1. Open your form in **isiform** (`https://isiform.dev`).
-2. Go to **Settings & Webhooks → AI Plugin & Agents**.
-3. Click **Generate token**, give it a label like `ChatGPT Custom GPT`, and copy the `isf_ai_...` token (shown only once).
+## Option A: OpenAI Portable Plugin Bundle (Codex & ChatGPT Plugins)
 
-## 2. Create the Custom GPT Action
+This repository includes a portable agent plugin bundle at [`plugins/isiform-plugin/`](../isiform-plugin/) following the OpenAI Plugins layout:
+- `plugin.json` & `.codex-plugin/plugin.json` — plugin manifest, metadata, and `com.openai` UI configuration
+- `.mcp.json` — remote Streamable HTTP MCP server (`https://isiform.dev/api/ai/mcp`) using OAuth 2.1
+- `skills/isiform-form-designer/SKILL.md` — reusable form designer skill instructions
+
+### Loading the Plugin
+1. Point Codex or your OpenAI-compatible plugin loader to the `plugins/isiform-plugin/` directory (or add the remote MCP connector URL `https://isiform.dev/api/ai/mcp`).
+2. When prompted to sign in, complete the OAuth 2.1 consent flow on `https://isiform.dev/oauth/authorize` and choose the scopes (`forms:read`, `forms:write`, `submissions:read`).
+3. You can disconnect the integration at any time in **isiform → Settings → AI Plugin & Agents → Connected AI Apps**.
+
+---
+
+## Option B: ChatGPT Custom GPT Actions (OpenAPI 3.1)
+
+### 1. Choose Authentication
+- **OAuth 2.1 (Recommended for multi-user or standard OAuth GPTs):**
+  - **Authorization URL:** `https://isiform.dev/oauth/authorize`
+  - **Token URL:** `https://isiform.dev/oauth/token`
+  - **Scope:** `forms:read forms:write submissions:read`
+  - Create a **Client ID & Client Secret** in **isiform → Settings → AI Plugin & Agents → OAuth Clients**, adding ChatGPT's callback URL (`https://chat.openai.com/aip/.../oauth/callback` or `https://chatgpt.com/aip/.../oauth/callback`).
+- **API Key (Quickest for personal GPTs):**
+  1. Open your form in **isiform** (`https://isiform.dev`).
+  2. Go to **Settings → AI Plugin & Agents**.
+  3. Generate a personal AI token (`isf_ai_...`), shown only once.
+
+### 2. Create the Custom GPT Action
 1. In ChatGPT, open **Explore GPTs → Create → Configure**.
 2. Scroll to **Actions → Create new action**.
 3. Click **Import from URL** and enter:
@@ -15,13 +37,10 @@ Connect ChatGPT to your isiform account in 2 minutes so it can design, validate,
    https://isiform.dev/api/ai/openapi.json
    ```
    *(Replace `https://isiform.dev` with your self-hosted domain if applicable.)*
-4. Under **Authentication**:
-   - **Authentication Type**: `API Key`
-   - **API Key**: paste your `isf_ai_...` token
-   - **Auth Type**: `Bearer`
+4. Under **Authentication**, configure either **OAuth** (using the URLs and client credentials above) or **API Key → Bearer** (with your `isf_ai_...` token).
 5. Click **Save**.
 
-## 3. Recommended Custom GPT Instructions
+### 3. Recommended Custom GPT Instructions
 Paste the instructions below into the GPT's **Instructions** box:
 
 ```text

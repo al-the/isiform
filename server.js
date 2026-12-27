@@ -34,23 +34,69 @@ import {
   isValidEmailAddress,
   buildOwnerNotificationEmail,
 } from './shared/email.js';
+import {
+  OAUTH_SCOPE_DEFINITIONS,
+  DEFAULT_OAUTH_SCOPES,
+  DEFAULT_MANUAL_OAUTH_REDIRECT_URIS,
+  MCP_TOOL_REQUIRED_SCOPES,
+  normalizeOAuthScopes,
+  hasRequiredScope,
+  isValidOAuthRedirectUri,
+  normalizeResourceUri,
+  isMatchingMcpResource,
+  buildProtectedResourceMetadata,
+  buildAuthorizationServerMetadata,
+  buildMcpWwwAuthenticateHeader,
+  isValidPkceChallenge,
+  verifyPkceS256,
+  buildRedirectWithParams,
+  negotiateMcpProtocolVersion,
+  resolvePublicOrigin,
+} from './shared/oauth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const firebaseConfig = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
-);
+function loadServerFirebaseConfig() {
+  const configPath = path.join(__dirname, 'firebase-applet-config.json');
+  let fileConfig = {};
+  if (fs.existsSync(configPath)) {
+    try {
+      fileConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    } catch {
+      fileConfig = {};
+    }
+  }
+  const projectId = String(
+    process.env.FIREBASE_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GCLOUD_PROJECT ||
+      fileConfig.projectId ||
+      ''
+  ).trim();
+  const firestoreDatabaseId = String(
+    process.env.FIREBASE_DATABASE_ID ||
+      process.env.FIRESTORE_DATABASE_ID ||
+      fileConfig.firestoreDatabaseId ||
+      '(default)'
+  ).trim();
+  return { projectId, firestoreDatabaseId };
+}
+
+const firebaseConfig = loadServerFirebaseConfig();
 
 const adminApp =
   getApps().length > 0
     ? getApps()[0]
-    : initializeApp({
-        projectId: firebaseConfig.projectId,
-      });
+    : initializeApp(
+        firebaseConfig.projectId ? { projectId: firebaseConfig.projectId } : undefined
+      );
 
 const adminAuth = getAuth(adminApp);
-const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+const adminDb =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(adminApp);
 
 const app = express();
 app.disable('x-powered-by');
@@ -59,16 +105,26 @@ app.set('trust proxy', 1);
 // Production HTTP security headers (route-aware frame-ancestors so /r/* remains embeddable)
 app.use((req, res, next) => {
   const isPublicRespondentRoute = req.path.startsWith('/r/');
-  const frameAncestors = isPublicRespondentRoute ? '*' : "'self'";
+  const isOAuthAuthorizeRoute = req.path === '/oauth/authorize';
+  const frameAncestors = isPublicRespondentRoute
+    ? '*'
+    : isOAuthAuthorizeRoute
+      ? "'none'"
+      : "'self'";
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Referrer-Policy',
+    isOAuthAuthorizeRoute ? 'no-referrer' : 'strict-origin-when-cross-origin'
+  );
   res.setHeader(
     'Permissions-Policy',
     'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
   );
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  if (!isPublicRespondentRoute) {
+  if (isOAuthAuthorizeRoute) {
+    res.setHeader('X-Frame-Options', 'DENY');
+  } else if (!isPublicRespondentRoute) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   }
   res.setHeader(
@@ -91,6 +147,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '512kb' }));
+app.use(express.urlencoded({ extended: false, limit: '64kb' }));
 
 // Resolve visitor IP behind Cloudflare Pages / Cloud Run proxies
 function getClientIp(req) {
@@ -1298,10 +1355,30 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
 // AI Form Designer Plugin API (ChatGPT Actions, Gemini, MCP, Agents)
 // =====================================================================
 const AI_TOKENS_COLLECTION = '_ai_tokens';
+const OAUTH_CLIENTS_COLLECTION = '_oauth_clients';
+const OAUTH_CODES_COLLECTION = '_oauth_codes';
+const OAUTH_TOKENS_COLLECTION = '_oauth_tokens';
+
+const OAUTH_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const OAUTH_ACCESS_TTL_SEC = 3600; // 1 hour
+const OAUTH_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
 const aiApiRateLimit = createRateLimiter({
   windowMs: 60_000,
   max: 60,
   keyFn: (req) => req.user?.uid || getClientIp(req),
+});
+
+const oauthRegisterRateLimit = createRateLimiter({
+  windowMs: 60_000,
+  max: 20,
+  keyFn: (req) => getClientIp(req),
+});
+
+const oauthTokenRateLimit = createRateLimiter({
+  windowMs: 60_000,
+  max: 60,
+  keyFn: (req) => getClientIp(req),
 });
 
 function hashAiToken(rawToken) {
@@ -1312,8 +1389,12 @@ function resolveRequestBaseUrl(req) {
   const fwdProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
   const fwdHost = String(req.get('x-forwarded-host') || '').split(',')[0].trim();
   const proto = fwdProto === 'https' || fwdProto === 'http' ? fwdProto : req.protocol || 'https';
-  const host = fwdHost || req.get('host') || 'isiform.dev';
-  return `${proto}://${host}`;
+  return resolvePublicOrigin({
+    configuredOrigin: process.env.PUBLIC_BASE_URL || process.env.PUBLIC_ORIGIN || '',
+    forwardedOrigin: req.get('x-isiform-public-origin') || '',
+    requestHost: fwdHost || req.get('host') || '',
+    requestProto: proto,
+  });
 }
 
 function isSafeTokenMatch(storedHash, candidateHash) {
@@ -1327,6 +1408,688 @@ function isSafeTokenMatch(storedHash, candidateHash) {
   }
 }
 
+function sendUnauthorizedAiResponse(req, res, { error = '', description = 'Authentication required.' } = {}) {
+  const baseUrl = resolveRequestBaseUrl(req);
+  res.setHeader(
+    'WWW-Authenticate',
+    buildMcpWwwAuthenticateHeader({
+      baseUrl,
+      error,
+      errorDescription: error ? description : '',
+    })
+  );
+  return res.status(401).json({
+    error: description,
+    oauth_metadata: `${baseUrl}/.well-known/oauth-protected-resource/api/ai/mcp`,
+  });
+}
+
+function requireAiScope(requiredScope) {
+  return (req, res, next) => {
+    if (hasRequiredScope(req.user?.scopes, requiredScope)) {
+      return next();
+    }
+    const baseUrl = resolveRequestBaseUrl(req);
+    res.setHeader(
+      'WWW-Authenticate',
+      buildMcpWwwAuthenticateHeader({
+        baseUrl,
+        error: 'insufficient_scope',
+        errorDescription: `Requires scope ${requiredScope}.`,
+        scope: requiredScope,
+      })
+    );
+    return res.status(403).json({
+      error: `Insufficient scope: requires "${requiredScope}".`,
+    });
+  };
+}
+
+function extractClientCredentialsFromRequest(req) {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (authHeader.startsWith('Basic ')) {
+    try {
+      const decoded = Buffer.from(authHeader.slice(6).trim(), 'base64').toString('utf8');
+      const colonIdx = decoded.indexOf(':');
+      if (colonIdx > 0) {
+        return {
+          clientId: decodeURIComponent(decoded.slice(0, colonIdx)),
+          clientSecret: decodeURIComponent(decoded.slice(colonIdx + 1)),
+          authMethod: 'client_secret_basic',
+        };
+      }
+    } catch {
+      return { clientId: '', clientSecret: '', authMethod: 'client_secret_basic' };
+    }
+  }
+  const clientId = String(req.body?.client_id || '').trim();
+  const clientSecret = String(req.body?.client_secret || '').trim();
+  return {
+    clientId,
+    clientSecret,
+    authMethod: clientSecret ? 'client_secret_post' : 'none',
+  };
+}
+
+function verifyOAuthClientAuth(clientDoc, { clientSecret }) {
+  if (!clientDoc || clientDoc.revokedAt) return false;
+  const method = clientDoc.tokenEndpointAuthMethod || 'none';
+  if (method === 'none' && !clientDoc.clientSecretHash) {
+    return true;
+  }
+  if (!clientSecret || !clientDoc.clientSecretHash) return false;
+  return isSafeTokenMatch(clientDoc.clientSecretHash, hashAiToken(clientSecret));
+}
+
+function setOAuthNoStoreHeaders(res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Pragma', 'no-cache');
+}
+
+function applyOAuthDiscoveryCors(req, res, next) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, MCP-Protocol-Version, Accept'
+  );
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  return next();
+}
+
+// OAuth 2.1 Discovery Endpoints (RFC 9728 Protected Resource Metadata + RFC 8414 Authorization Server Metadata)
+app.use('/.well-known', applyOAuthDiscoveryCors);
+
+app.get('/.well-known/oauth-protected-resource', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.json(
+    buildProtectedResourceMetadata({
+      baseUrl: resolveRequestBaseUrl(req),
+      resourcePath: '/api/ai/mcp',
+    })
+  );
+});
+
+app.get('/.well-known/oauth-protected-resource/*', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  const suffix = String(req.params[0] || '').replace(/^\/+/, '');
+  const resourcePath = suffix ? `/${suffix}` : '/api/ai/mcp';
+  return res.json(
+    buildProtectedResourceMetadata({
+      baseUrl: resolveRequestBaseUrl(req),
+      resourcePath,
+    })
+  );
+});
+
+app.get(
+  [
+    '/.well-known/oauth-authorization-server',
+    '/.well-known/oauth-authorization-server/*',
+    '/.well-known/openid-configuration',
+  ],
+  (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.json(
+      buildAuthorizationServerMetadata({
+        baseUrl: resolveRequestBaseUrl(req),
+      })
+    );
+  }
+);
+
+// OAuth 2.1 Protocol Endpoints (/oauth/register, /oauth/token, /oauth/revoke)
+app.use(['/oauth/register', '/oauth/token', '/oauth/revoke'], applyOAuthDiscoveryCors);
+
+// RFC 7591 Dynamic Client Registration (used automatically by Gemini, ChatGPT, Claude & MCP clients)
+app.post('/oauth/register', oauthRegisterRateLimit, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawRedirects = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
+    const redirectUris = Array.from(
+      new Set(
+        rawRedirects
+          .map((u) => String(u || '').trim())
+          .filter(Boolean)
+      )
+    );
+
+    if (redirectUris.length === 0 || redirectUris.length > 10) {
+      return res.status(400).json({
+        error: 'invalid_redirect_uri',
+        error_description: 'Provide between 1 and 10 valid redirect_uris.',
+      });
+    }
+    for (const uri of redirectUris) {
+      if (!isValidOAuthRedirectUri(uri)) {
+        return res.status(400).json({
+          error: 'invalid_redirect_uri',
+          error_description: `Redirect URI is not allowed: ${uri}`,
+        });
+      }
+    }
+
+    const clientName =
+      String(body.client_name || 'MCP AI Client').trim().slice(0, 100) || 'MCP AI Client';
+    const rawAuthMethod = String(body.token_endpoint_auth_method || 'none').trim();
+    const allowedAuthMethods = new Set(['none', 'client_secret_post', 'client_secret_basic']);
+    const tokenEndpointAuthMethod = allowedAuthMethods.has(rawAuthMethod) ? rawAuthMethod : 'none';
+
+    const requestedGrants = Array.isArray(body.grant_types)
+      ? body.grant_types.map((g) => String(g || '').trim())
+      : ['authorization_code', 'refresh_token'];
+    const grantTypes = requestedGrants.filter(
+      (g) => g === 'authorization_code' || g === 'refresh_token'
+    );
+    if (!grantTypes.includes('authorization_code')) {
+      grantTypes.unshift('authorization_code');
+    }
+    if (!grantTypes.includes('refresh_token')) {
+      grantTypes.push('refresh_token');
+    }
+
+    const scopes = normalizeOAuthScopes(body.scope, { fallbackToDefault: true });
+    const clientId = `isf_cid_${crypto.randomBytes(12).toString('base64url')}`;
+    const isConfidential = tokenEndpointAuthMethod !== 'none';
+    const clientSecret = isConfidential
+      ? `isf_csec_${crypto.randomBytes(24).toString('base64url')}`
+      : '';
+    const issuedAtSec = Math.floor(Date.now() / 1000);
+    const now = new Date().toISOString();
+
+    const record = {
+      clientId,
+      clientName,
+      clientType: 'dynamic',
+      ownerId: '',
+      redirectUris,
+      grantTypes,
+      responseTypes: ['code'],
+      tokenEndpointAuthMethod,
+      clientSecretHash: clientSecret ? hashAiToken(clientSecret) : '',
+      scopes,
+      createdAt: now,
+      revokedAt: '',
+    };
+
+    await adminDb.collection(OAUTH_CLIENTS_COLLECTION).doc(clientId).set(record);
+
+    const responsePayload = {
+      client_id: clientId,
+      client_id_issued_at: issuedAtSec,
+      client_name: clientName,
+      redirect_uris: redirectUris,
+      grant_types: grantTypes,
+      response_types: ['code'],
+      token_endpoint_auth_method: tokenEndpointAuthMethod,
+      scope: scopes.join(' '),
+    };
+    if (clientSecret) {
+      responsePayload.client_secret = clientSecret;
+      responsePayload.client_secret_expires_at = 0;
+    }
+
+    return res.status(201).json(responsePayload);
+  } catch (err) {
+    console.error('OAuth DCR error:', err);
+    return res.status(500).json({
+      error: 'server_error',
+      error_description: 'Failed to register OAuth client.',
+    });
+  }
+});
+
+// Consent screen validation helper (used by React SPA at /oauth/authorize)
+app.get('/api/oauth/authorize-context', oauthTokenRateLimit, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
+  try {
+    const responseType = String(req.query.response_type || '').trim();
+    const clientId = String(req.query.client_id || '').trim();
+    const redirectUri = String(req.query.redirect_uri || '').trim();
+    const state = String(req.query.state || '').trim().slice(0, 512);
+    const codeChallenge = String(req.query.code_challenge || '').trim();
+    const codeChallengeMethod = String(req.query.code_challenge_method || '').trim();
+    const rawResource = String(req.query.resource || '').trim();
+    const baseUrl = resolveRequestBaseUrl(req);
+
+    if (responseType !== 'code') {
+      return res.status(400).json({ error: 'Unsupported response_type. Expected "code".' });
+    }
+    if (!clientId || !/^isf_cid_[A-Za-z0-9_-]{8,64}$/.test(clientId)) {
+      return res.status(400).json({ error: 'Unknown or invalid OAuth client_id.' });
+    }
+
+    const clientSnap = await adminDb.collection(OAUTH_CLIENTS_COLLECTION).doc(clientId).get();
+    if (!clientSnap.exists || clientSnap.data()?.revokedAt) {
+      return res.status(400).json({ error: 'OAuth client is not registered or has been revoked.' });
+    }
+    const client = clientSnap.data();
+
+    if (!redirectUri || !Array.isArray(client.redirectUris) || !client.redirectUris.includes(redirectUri)) {
+      return res.status(400).json({
+        error: 'The redirect_uri does not match any registered callback URI for this client.',
+      });
+    }
+    if (!isValidOAuthRedirectUri(redirectUri)) {
+      return res.status(400).json({ error: 'Invalid redirect_uri.' });
+    }
+    if (codeChallengeMethod !== 'S256' || !isValidPkceChallenge(codeChallenge)) {
+      return res.status(400).json({
+        error: 'PKCE with code_challenge_method=S256 is required.',
+      });
+    }
+    if (rawResource && !isMatchingMcpResource(rawResource, baseUrl)) {
+      return res.status(400).json({
+        error: 'Requested resource does not match this isiform MCP server.',
+      });
+    }
+
+    const requestedScopes = normalizeOAuthScopes(String(req.query.scope || ''), {
+      fallbackToDefault: true,
+    });
+    const allowedSet = new Set(Array.isArray(client.scopes) ? client.scopes : DEFAULT_OAUTH_SCOPES);
+    const effectiveScopes = requestedScopes.filter((s) => allowedSet.has(s));
+    const finalScopes = effectiveScopes.length > 0 ? effectiveScopes : [...DEFAULT_OAUTH_SCOPES];
+    const parsedRedirect = new URL(redirectUri);
+
+    return res.json({
+      clientId,
+      clientName: client.clientName || 'AI Assistant',
+      clientType: client.clientType || 'dynamic',
+      redirectUri,
+      redirectHost: parsedRedirect.host,
+      state,
+      resource: normalizeResourceUri(rawResource, baseUrl),
+      scopes: finalScopes,
+      scopeDetails: OAUTH_SCOPE_DEFINITIONS.filter((d) => finalScopes.includes(d.scope)),
+    });
+  } catch (err) {
+    console.error('OAuth authorize-context error:', err);
+    return res.status(500).json({ error: 'Unable to validate authorization request.' });
+  }
+});
+
+// Interactive consent decision (called by signed-in user on /oauth/authorize)
+app.post('/api/oauth/approve', requireAuth, oauthTokenRateLimit, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const decision = String(body.decision || '').trim();
+    const clientId = String(body.clientId || '').trim();
+    const redirectUri = String(body.redirectUri || '').trim();
+    const state = String(body.state || '').trim().slice(0, 512);
+    const codeChallenge = String(body.codeChallenge || '').trim();
+    const codeChallengeMethod = String(body.codeChallengeMethod || '').trim();
+    const rawResource = String(body.resource || '').trim();
+    const baseUrl = resolveRequestBaseUrl(req);
+
+    if (!clientId || !/^isf_cid_[A-Za-z0-9_-]{8,64}$/.test(clientId)) {
+      return res.status(400).json({ error: 'Invalid clientId.' });
+    }
+    const clientSnap = await adminDb.collection(OAUTH_CLIENTS_COLLECTION).doc(clientId).get();
+    if (!clientSnap.exists || clientSnap.data()?.revokedAt) {
+      return res.status(400).json({ error: 'OAuth client is not registered or has been revoked.' });
+    }
+    const client = clientSnap.data();
+
+    if (!redirectUri || !Array.isArray(client.redirectUris) || !client.redirectUris.includes(redirectUri)) {
+      return res.status(400).json({ error: 'Invalid redirect_uri.' });
+    }
+    if (!isValidOAuthRedirectUri(redirectUri)) {
+      return res.status(400).json({ error: 'Redirect URI is not permitted.' });
+    }
+
+    if (decision === 'deny') {
+      return res.json({
+        redirectUrl: buildRedirectWithParams(redirectUri, {
+          error: 'access_denied',
+          error_description: 'The user declined authorization.',
+          state,
+        }),
+      });
+    }
+
+    if (decision !== 'allow') {
+      return res.status(400).json({ error: 'Decision must be "allow" or "deny".' });
+    }
+    if (codeChallengeMethod !== 'S256' || !isValidPkceChallenge(codeChallenge)) {
+      return res.status(400).json({ error: 'PKCE S256 code_challenge is required.' });
+    }
+    if (rawResource && !isMatchingMcpResource(rawResource, baseUrl)) {
+      return res.status(400).json({ error: 'Invalid resource indicator.' });
+    }
+
+    const approvedScopes = normalizeOAuthScopes(body.scopes, { fallbackToDefault: false });
+    if (approvedScopes.length === 0) {
+      return res.status(400).json({ error: 'Select at least one permission to authorize.' });
+    }
+
+    const rawCode = `isf_code_${crypto.randomBytes(24).toString('base64url')}`;
+    const codeHash = hashAiToken(rawCode);
+    const nowMs = Date.now();
+    const record = {
+      codeHash,
+      clientId,
+      clientName: client.clientName || 'AI Assistant',
+      ownerId: req.user.uid,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod: 'S256',
+      scopes: approvedScopes,
+      resource: normalizeResourceUri(rawResource, baseUrl),
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + OAUTH_CODE_TTL_MS).toISOString(),
+      usedAt: '',
+    };
+
+    await adminDb.collection(OAUTH_CODES_COLLECTION).doc(codeHash).set(record);
+
+    return res.json({
+      redirectUrl: buildRedirectWithParams(redirectUri, {
+        code: rawCode,
+        state,
+      }),
+    });
+  } catch (err) {
+    console.error('OAuth approve error:', err);
+    return res.status(500).json({ error: 'Failed to issue authorization code.' });
+  }
+});
+
+// OAuth 2.1 Token Endpoint (authorization_code + PKCE S256, and rotating refresh_token)
+app.post('/oauth/token', oauthTokenRateLimit, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const grantType = String(body.grant_type || '').trim();
+    const creds = extractClientCredentialsFromRequest(req);
+    const baseUrl = resolveRequestBaseUrl(req);
+
+    if (grantType === 'authorization_code') {
+      const code = String(body.code || '').trim();
+      const redirectUri = String(body.redirect_uri || '').trim();
+      const codeVerifier = String(body.code_verifier || '').trim();
+      const rawResource = String(body.resource || '').trim();
+
+      if (!code || !codeVerifier) {
+        return res.status(400).json({
+          error: 'invalid_request',
+          error_description: 'Missing code or code_verifier.',
+        });
+      }
+
+      const codeHash = hashAiToken(code);
+      const codeRef = adminDb.collection(OAUTH_CODES_COLLECTION).doc(codeHash);
+      const codeSnap = await codeRef.get();
+      if (!codeSnap.exists) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Invalid authorization code.',
+        });
+      }
+      const codeData = codeSnap.data();
+
+      // Single-use enforcement: replay revokes any grant minted from this code
+      if (codeData.usedAt) {
+        if (codeData.grantId) {
+          await adminDb
+            .collection(OAUTH_TOKENS_COLLECTION)
+            .doc(codeData.grantId)
+            .update({ revokedAt: new Date().toISOString() })
+            .catch(() => {});
+        }
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Authorization code has already been used.',
+        });
+      }
+
+      if (Date.now() > Date.parse(codeData.expiresAt || '')) {
+        await codeRef.update({ usedAt: new Date().toISOString() }).catch(() => {});
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Authorization code has expired.',
+        });
+      }
+
+      const effectiveClientId = creds.clientId || codeData.clientId;
+      if (effectiveClientId !== codeData.clientId) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Client mismatch.',
+        });
+      }
+
+      const clientSnap = await adminDb
+        .collection(OAUTH_CLIENTS_COLLECTION)
+        .doc(codeData.clientId)
+        .get();
+      if (!clientSnap.exists || !verifyOAuthClientAuth(clientSnap.data(), creds)) {
+        return res.status(401).json({
+          error: 'invalid_client',
+          error_description: 'Client authentication failed.',
+        });
+      }
+
+      if (!redirectUri || redirectUri !== codeData.redirectUri) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'redirect_uri is required and must match the authorization request.',
+        });
+      }
+
+      if (rawResource && !isMatchingMcpResource(rawResource, baseUrl)) {
+        return res.status(400).json({
+          error: 'invalid_target',
+          error_description: 'Resource indicator mismatch.',
+        });
+      }
+
+      const pkceValid = await verifyPkceS256(codeVerifier, codeData.codeChallenge);
+      if (!pkceValid) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'PKCE code_verifier verification failed.',
+        });
+      }
+
+      const accessToken = `isf_oat_${crypto.randomBytes(32).toString('base64url')}`;
+      const refreshToken = `isf_ort_${crypto.randomBytes(32).toString('base64url')}`;
+      const grantId = `ogr_${createShortId(12)}`;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const scopes = normalizeOAuthScopes(codeData.scopes, { fallbackToDefault: true });
+
+      const tokenDoc = {
+        id: grantId,
+        ownerId: codeData.ownerId,
+        clientId: codeData.clientId,
+        clientName: codeData.clientName || clientSnap.data()?.clientName || 'AI Assistant',
+        scopes,
+        resource: codeData.resource || `${baseUrl}/api/ai/mcp`,
+        accessTokenHash: hashAiToken(accessToken),
+        refreshTokenHash: hashAiToken(refreshToken),
+        previousRefreshTokenHash: '',
+        createdAt: nowIso,
+        lastUsedAt: nowIso,
+        accessExpiresAt: new Date(nowMs + OAUTH_ACCESS_TTL_SEC * 1000).toISOString(),
+        refreshExpiresAt: new Date(nowMs + OAUTH_REFRESH_TTL_MS).toISOString(),
+        revokedAt: '',
+      };
+
+      const tokenRef = adminDb.collection(OAUTH_TOKENS_COLLECTION).doc(grantId);
+      const consumed = await adminDb.runTransaction(async (tx) => {
+        const freshCode = await tx.get(codeRef);
+        if (!freshCode.exists) return { ok: false, replayedGrantId: '' };
+        const freshData = freshCode.data();
+        if (freshData.usedAt) {
+          if (freshData.grantId) {
+            tx.update(adminDb.collection(OAUTH_TOKENS_COLLECTION).doc(freshData.grantId), {
+              revokedAt: nowIso,
+            });
+          }
+          return { ok: false, replayedGrantId: freshData.grantId || '' };
+        }
+        tx.update(codeRef, { usedAt: nowIso, grantId });
+        tx.set(tokenRef, tokenDoc);
+        return { ok: true, replayedGrantId: '' };
+      });
+
+      if (!consumed.ok) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Authorization code has already been used.',
+        });
+      }
+
+      return res.status(200).json({
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: OAUTH_ACCESS_TTL_SEC,
+        refresh_token: refreshToken,
+        scope: scopes.join(' '),
+      });
+    }
+
+    if (grantType === 'refresh_token') {
+      const refreshToken = String(body.refresh_token || '').trim();
+      if (!refreshToken || !refreshToken.startsWith('isf_ort_')) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Invalid refresh_token.',
+        });
+      }
+
+      const incomingHash = hashAiToken(refreshToken);
+      const activeSnap = await adminDb
+        .collection(OAUTH_TOKENS_COLLECTION)
+        .where('refreshTokenHash', '==', incomingHash)
+        .limit(1)
+        .get();
+
+      if (activeSnap.empty) {
+        // Reuse detection: check if an already-rotated refresh token was replayed
+        const replaySnap = await adminDb
+          .collection(OAUTH_TOKENS_COLLECTION)
+          .where('previousRefreshTokenHash', '==', incomingHash)
+          .limit(1)
+          .get();
+        if (!replaySnap.empty) {
+          await replaySnap.docs[0].ref
+            .update({ revokedAt: new Date().toISOString() })
+            .catch(() => {});
+        }
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Refresh token is invalid or revoked.',
+        });
+      }
+
+      const tokenRef = activeSnap.docs[0].ref;
+      const tokenData = activeSnap.docs[0].data();
+      if (
+        tokenData.revokedAt ||
+        !isSafeTokenMatch(tokenData.refreshTokenHash, incomingHash) ||
+        Date.now() > Date.parse(tokenData.refreshExpiresAt || '')
+      ) {
+        return res.status(400).json({
+          error: 'invalid_grant',
+          error_description: 'Refresh token has expired or been revoked.',
+        });
+      }
+
+      const effectiveClientId = creds.clientId || tokenData.clientId;
+      if (effectiveClientId !== tokenData.clientId) {
+        return res.status(401).json({
+          error: 'invalid_client',
+          error_description: 'Client mismatch.',
+        });
+      }
+
+      const clientSnap = await adminDb
+        .collection(OAUTH_CLIENTS_COLLECTION)
+        .doc(tokenData.clientId)
+        .get();
+      if (!clientSnap.exists || !verifyOAuthClientAuth(clientSnap.data(), creds)) {
+        return res.status(401).json({
+          error: 'invalid_client',
+          error_description: 'Client authentication failed.',
+        });
+      }
+
+      const requestedScopes = body.scope
+        ? normalizeOAuthScopes(String(body.scope), { fallbackToDefault: false })
+        : tokenData.scopes;
+      const grantedSet = new Set(Array.isArray(tokenData.scopes) ? tokenData.scopes : DEFAULT_OAUTH_SCOPES);
+      const nextScopes = requestedScopes.filter((s) => grantedSet.has(s));
+      const finalScopes = nextScopes.length > 0 ? nextScopes : [...grantedSet];
+
+      const nextAccessToken = `isf_oat_${crypto.randomBytes(32).toString('base64url')}`;
+      const nextRefreshToken = `isf_ort_${crypto.randomBytes(32).toString('base64url')}`;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      await tokenRef.update({
+        scopes: finalScopes,
+        accessTokenHash: hashAiToken(nextAccessToken),
+        previousRefreshTokenHash: tokenData.refreshTokenHash,
+        refreshTokenHash: hashAiToken(nextRefreshToken),
+        lastUsedAt: nowIso,
+        accessExpiresAt: new Date(nowMs + OAUTH_ACCESS_TTL_SEC * 1000).toISOString(),
+        refreshExpiresAt: new Date(nowMs + OAUTH_REFRESH_TTL_MS).toISOString(),
+      });
+
+      return res.status(200).json({
+        access_token: nextAccessToken,
+        token_type: 'Bearer',
+        expires_in: OAUTH_ACCESS_TTL_SEC,
+        refresh_token: nextRefreshToken,
+        scope: finalScopes.join(' '),
+      });
+    }
+
+    return res.status(400).json({
+      error: 'unsupported_grant_type',
+      error_description: 'Supported grant types are authorization_code and refresh_token.',
+    });
+  } catch (err) {
+    console.error('OAuth token endpoint error:', err);
+    return res.status(500).json({
+      error: 'server_error',
+      error_description: 'Failed to process token request.',
+    });
+  }
+});
+
+// RFC 7009 Token Revocation Endpoint
+app.post('/oauth/revoke', oauthTokenRateLimit, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
+  try {
+    const token = String(req.body?.token || '').trim();
+    if (token) {
+      const tokenHash = hashAiToken(token);
+      const field = token.startsWith('isf_ort_') ? 'refreshTokenHash' : 'accessTokenHash';
+      const snap = await adminDb
+        .collection(OAUTH_TOKENS_COLLECTION)
+        .where(field, '==', tokenHash)
+        .limit(1)
+        .get();
+      if (!snap.empty) {
+        await snap.docs[0].ref
+          .update({ revokedAt: new Date().toISOString() })
+          .catch(() => {});
+      }
+    }
+    return res.status(200).json({ revoked: true });
+  } catch (err) {
+    console.error('OAuth revoke error:', err);
+    return res.status(200).json({ revoked: true });
+  }
+});
+
 async function requireAuthOrAiToken(req, res, next) {
   const apiKeyHeader = String(req.headers['x-isiform-api-key'] || '').trim();
   const authHeader = String(req.headers.authorization || '').trim();
@@ -1334,9 +2097,54 @@ async function requireAuthOrAiToken(req, res, next) {
   const candidate = apiKeyHeader || bearer;
 
   if (!candidate) {
-    return res.status(401).json({
-      error: 'Authentication required. Provide Authorization: Bearer isf_ai_... or X-Isiform-API-Key.',
+    return sendUnauthorizedAiResponse(req, res, {
+      description: 'Authentication required. Connect with OAuth 2.1 or pass Bearer isf_ai_...',
     });
+  }
+
+  // Standard OAuth 2.1 Access Token (prefixed with isf_oat_)
+  if (candidate.startsWith('isf_oat_')) {
+    try {
+      const tokenHash = hashAiToken(candidate);
+      const snap = await adminDb
+        .collection(OAUTH_TOKENS_COLLECTION)
+        .where('accessTokenHash', '==', tokenHash)
+        .limit(1)
+        .get();
+
+      if (snap.empty) {
+        return sendUnauthorizedAiResponse(req, res, {
+          error: 'invalid_token',
+          description: 'Invalid or revoked OAuth access token.',
+        });
+      }
+      const docSnap = snap.docs[0];
+      const tokenData = docSnap.data();
+      if (
+        tokenData.revokedAt ||
+        !isSafeTokenMatch(tokenData.accessTokenHash, tokenHash) ||
+        Date.now() > Date.parse(tokenData.accessExpiresAt || '')
+      ) {
+        return sendUnauthorizedAiResponse(req, res, {
+          error: 'invalid_token',
+          description: 'OAuth access token has expired or been revoked.',
+        });
+      }
+
+      req.user = {
+        uid: tokenData.ownerId,
+        authMethod: 'oauth2',
+        grantId: docSnap.id,
+        clientId: tokenData.clientId,
+        scopes: normalizeOAuthScopes(tokenData.scopes, { fallbackToDefault: true }),
+      };
+
+      docSnap.ref.update({ lastUsedAt: new Date().toISOString() }).catch(() => {});
+      return next();
+    } catch (err) {
+      console.error('OAuth access token verification error:', err);
+      return res.status(500).json({ error: 'Failed to verify OAuth access token.' });
+    }
   }
 
   // Personal AI Access Token (prefixed with isf_ai_)
@@ -1350,19 +2158,25 @@ async function requireAuthOrAiToken(req, res, next) {
         .get();
 
       if (snap.empty) {
-        return res.status(401).json({ error: 'Invalid or revoked AI access token.' });
+        return sendUnauthorizedAiResponse(req, res, {
+          error: 'invalid_token',
+          description: 'Invalid or revoked AI access token.',
+        });
       }
       const docSnap = snap.docs[0];
       const tokenData = docSnap.data();
       if (tokenData.revokedAt || !isSafeTokenMatch(tokenData.tokenHash, tokenHash)) {
-        return res.status(401).json({ error: 'AI access token has been revoked.' });
+        return sendUnauthorizedAiResponse(req, res, {
+          error: 'invalid_token',
+          description: 'AI access token has been revoked.',
+        });
       }
 
       req.user = {
         uid: tokenData.ownerId,
         authMethod: 'ai_token',
         tokenId: docSnap.id,
-        scopes: Array.isArray(tokenData.scopes) ? tokenData.scopes : ['forms:read', 'forms:write', 'submissions:read'],
+        scopes: normalizeOAuthScopes(tokenData.scopes, { fallbackToDefault: true }),
       };
 
       // Best-effort lastUsedAt update without blocking the response
@@ -1380,11 +2194,14 @@ async function requireAuthOrAiToken(req, res, next) {
     req.user = {
       ...decoded,
       authMethod: 'firebase_id_token',
-      scopes: ['forms:read', 'forms:write', 'submissions:read'],
+      scopes: [...DEFAULT_OAUTH_SCOPES],
     };
     return next();
   } catch {
-    return res.status(401).json({ error: 'Invalid or expired authentication token.' });
+    return sendUnauthorizedAiResponse(req, res, {
+      error: 'invalid_token',
+      description: 'Invalid or expired authentication token.',
+    });
   }
 }
 
@@ -1394,7 +2211,11 @@ app.use('/api/ai', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Isiform-API-Key, Mcp-Session-Id'
+    'Content-Type, Authorization, X-Isiform-API-Key, Mcp-Session-Id, MCP-Protocol-Version, Accept'
+  );
+  res.setHeader(
+    'Access-Control-Expose-Headers',
+    'Mcp-Session-Id, WWW-Authenticate, MCP-Protocol-Version'
   );
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
@@ -1413,6 +2234,177 @@ app.get('/api/ai/openapi.json', aiApiRateLimit, (req, res) => {
 
 app.get('/api/ai/catalog', aiApiRateLimit, (_req, res) => {
   res.json(getAiCatalog());
+});
+
+// Owner-only OAuth Apps (for Gemini Dev Mode manual Client ID/Secret) & Connected Grants management
+app.get('/api/ai/oauth/clients', requireAuth, async (req, res) => {
+  try {
+    const snap = await adminDb
+      .collection(OAUTH_CLIENTS_COLLECTION)
+      .where('ownerId', '==', req.user.uid)
+      .get();
+    const clients = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((c) => !c.revokedAt)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .map((c) => ({
+        clientId: c.clientId,
+        clientName: c.clientName,
+        redirectUris: c.redirectUris || [],
+        tokenEndpointAuthMethod: c.tokenEndpointAuthMethod || 'client_secret_post',
+        scopes: c.scopes || [...DEFAULT_OAUTH_SCOPES],
+        createdAt: c.createdAt || '',
+      }));
+    return res.json({ clients });
+  } catch (err) {
+    console.error('List OAuth clients error:', err);
+    return res.status(500).json({ error: 'Failed to load OAuth clients.' });
+  }
+});
+
+app.post('/api/ai/oauth/clients', requireAuth, aiApiRateLimit, async (req, res) => {
+  setOAuthNoStoreHeaders(res);
+  try {
+    const clientName =
+      String(req.body?.clientName || 'Gemini / Custom MCP App').trim().slice(0, 100) ||
+      'Gemini / Custom MCP App';
+    const rawCustomRedirects = Array.isArray(req.body?.redirectUris)
+      ? req.body.redirectUris
+      : typeof req.body?.redirectUris === 'string'
+      ? req.body.redirectUris.split(/[\n,]+/)
+      : [];
+
+    const mergedRedirects = Array.from(
+      new Set([
+        ...DEFAULT_MANUAL_OAUTH_REDIRECT_URIS,
+        ...rawCustomRedirects.map((u) => String(u || '').trim()).filter(Boolean),
+      ])
+    ).slice(0, 15);
+
+    for (const uri of mergedRedirects) {
+      if (!isValidOAuthRedirectUri(uri)) {
+        return res.status(400).json({
+          error: `Invalid callback URL: ${uri}. Use https:// or localhost.`,
+        });
+      }
+    }
+
+    const existingSnap = await adminDb
+      .collection(OAUTH_CLIENTS_COLLECTION)
+      .where('ownerId', '==', req.user.uid)
+      .get();
+    const activeCount = existingSnap.docs.filter((d) => !d.data().revokedAt).length;
+    if (activeCount >= 10) {
+      return res.status(400).json({
+        error: 'Maximum of 10 active OAuth clients per account. Revoke an unused client first.',
+      });
+    }
+
+    const clientId = `isf_cid_${crypto.randomBytes(12).toString('base64url')}`;
+    const clientSecret = `isf_csec_${crypto.randomBytes(24).toString('base64url')}`;
+    const now = new Date().toISOString();
+    const record = {
+      clientId,
+      clientName,
+      clientType: 'manual',
+      ownerId: req.user.uid,
+      redirectUris: mergedRedirects,
+      grantTypes: ['authorization_code', 'refresh_token'],
+      responseTypes: ['code'],
+      tokenEndpointAuthMethod: 'client_secret_post',
+      clientSecretHash: hashAiToken(clientSecret),
+      scopes: [...DEFAULT_OAUTH_SCOPES],
+      createdAt: now,
+      revokedAt: '',
+    };
+
+    await adminDb.collection(OAUTH_CLIENTS_COLLECTION).doc(clientId).set(record);
+    return res.status(201).json({
+      clientId,
+      clientSecret,
+      clientName,
+      redirectUris: mergedRedirects,
+      scopes: record.scopes,
+      createdAt: now,
+    });
+  } catch (err) {
+    console.error('Create manual OAuth client error:', err);
+    return res.status(500).json({ error: 'Failed to create OAuth client.' });
+  }
+});
+
+app.delete('/api/ai/oauth/clients/:clientId', requireAuth, async (req, res) => {
+  try {
+    const clientId = String(req.params.clientId || '').trim();
+    const ref = adminDb.collection(OAUTH_CLIENTS_COLLECTION).doc(clientId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'OAuth client not found.' });
+    if (snap.data()?.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden: you do not own this OAuth client.' });
+    }
+    const now = new Date().toISOString();
+    await ref.update({ revokedAt: now });
+
+    // Also revoke any active grants issued to this client
+    const grantsSnap = await adminDb
+      .collection(OAUTH_TOKENS_COLLECTION)
+      .where('ownerId', '==', req.user.uid)
+      .where('clientId', '==', clientId)
+      .get();
+    await Promise.all(
+      grantsSnap.docs
+        .filter((d) => !d.data().revokedAt)
+        .map((d) => d.ref.update({ revokedAt: now }).catch(() => {}))
+    );
+
+    return res.json({ clientId, revoked: true });
+  } catch (err) {
+    console.error('Revoke OAuth client error:', err);
+    return res.status(500).json({ error: 'Failed to revoke OAuth client.' });
+  }
+});
+
+app.get('/api/ai/oauth/grants', requireAuth, async (req, res) => {
+  try {
+    const snap = await adminDb
+      .collection(OAUTH_TOKENS_COLLECTION)
+      .where('ownerId', '==', req.user.uid)
+      .get();
+    const grants = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((g) => !g.revokedAt && Date.now() <= Date.parse(g.refreshExpiresAt || ''))
+      .sort((a, b) => String(b.lastUsedAt || b.createdAt || '').localeCompare(String(a.lastUsedAt || a.createdAt || '')))
+      .map((g) => ({
+        id: g.id,
+        clientId: g.clientId,
+        clientName: g.clientName || 'AI Assistant',
+        scopes: g.scopes || [...DEFAULT_OAUTH_SCOPES],
+        createdAt: g.createdAt || '',
+        lastUsedAt: g.lastUsedAt || '',
+        refreshExpiresAt: g.refreshExpiresAt || '',
+      }));
+    return res.json({ grants });
+  } catch (err) {
+    console.error('List OAuth grants error:', err);
+    return res.status(500).json({ error: 'Failed to load connected AI apps.' });
+  }
+});
+
+app.delete('/api/ai/oauth/grants/:grantId', requireAuth, async (req, res) => {
+  try {
+    const grantId = String(req.params.grantId || '').trim();
+    const ref = adminDb.collection(OAUTH_TOKENS_COLLECTION).doc(grantId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Connected app grant not found.' });
+    if (snap.data()?.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden: you do not own this connection.' });
+    }
+    await ref.update({ revokedAt: new Date().toISOString() });
+    return res.json({ id: grantId, revoked: true });
+  } catch (err) {
+    console.error('Revoke OAuth grant error:', err);
+    return res.status(500).json({ error: 'Failed to disconnect AI app.' });
+  }
 });
 
 // Owner-only AI access token management (strictly requires Firebase ID token)
@@ -1770,8 +2762,8 @@ async function aiListSubmissions(ownerId, formId, limitCount = 25) {
   return { formId, count: rows.length, submissions: rows };
 }
 
-// REST v1 endpoints
-app.get('/api/ai/v1/forms', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+// REST v1 endpoints (enforce OAuth/token scopes)
+app.get('/api/ai/v1/forms', requireAuthOrAiToken, requireAiScope('forms:read'), aiApiRateLimit, async (req, res) => {
   try {
     const forms = await aiListForms(req.user.uid, resolveRequestBaseUrl(req));
     return res.json({ forms });
@@ -1781,7 +2773,7 @@ app.get('/api/ai/v1/forms', requireAuthOrAiToken, aiApiRateLimit, async (req, re
   }
 });
 
-app.post('/api/ai/v1/forms', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+app.post('/api/ai/v1/forms', requireAuthOrAiToken, requireAiScope('forms:write'), aiApiRateLimit, async (req, res) => {
   try {
     const form = await aiCreateForm(req.user.uid, req.body, resolveRequestBaseUrl(req));
     return res.status(201).json(form);
@@ -1790,7 +2782,7 @@ app.post('/api/ai/v1/forms', requireAuthOrAiToken, aiApiRateLimit, async (req, r
   }
 });
 
-app.get('/api/ai/v1/forms/:formId', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+app.get('/api/ai/v1/forms/:formId', requireAuthOrAiToken, requireAiScope('forms:read'), aiApiRateLimit, async (req, res) => {
   try {
     const includeBlocks = req.query.includeBlocks === 'true' || req.query.includeBlocks === '1';
     const form = await aiGetForm(req.user.uid, req.params.formId, resolveRequestBaseUrl(req), includeBlocks);
@@ -1800,7 +2792,7 @@ app.get('/api/ai/v1/forms/:formId', requireAuthOrAiToken, aiApiRateLimit, async 
   }
 });
 
-app.patch('/api/ai/v1/forms/:formId', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+app.patch('/api/ai/v1/forms/:formId', requireAuthOrAiToken, requireAiScope('forms:write'), aiApiRateLimit, async (req, res) => {
   try {
     const form = await aiUpdateForm(req.user.uid, req.params.formId, req.body, resolveRequestBaseUrl(req));
     return res.json(form);
@@ -1809,7 +2801,7 @@ app.patch('/api/ai/v1/forms/:formId', requireAuthOrAiToken, aiApiRateLimit, asyn
   }
 });
 
-app.post('/api/ai/v1/forms/:formId/validate', requireAuthOrAiToken, aiApiRateLimit, (req, res) => {
+app.post('/api/ai/v1/forms/:formId/validate', requireAuthOrAiToken, requireAiScope('forms:read'), aiApiRateLimit, (req, res) => {
   try {
     const compiled = validateAndNormalizeAiFormInput(req.body || {}, []);
     return res.json({
@@ -1823,7 +2815,7 @@ app.post('/api/ai/v1/forms/:formId/validate', requireAuthOrAiToken, aiApiRateLim
   }
 });
 
-app.post('/api/ai/v1/forms/:formId/publish', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+app.post('/api/ai/v1/forms/:formId/publish', requireAuthOrAiToken, requireAiScope('forms:write'), aiApiRateLimit, async (req, res) => {
   try {
     const form = await aiPublishForm(req.user.uid, req.params.formId, resolveRequestBaseUrl(req));
     return res.json(form);
@@ -1832,7 +2824,7 @@ app.post('/api/ai/v1/forms/:formId/publish', requireAuthOrAiToken, aiApiRateLimi
   }
 });
 
-app.get('/api/ai/v1/forms/:formId/submissions', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
+app.get('/api/ai/v1/forms/:formId/submissions', requireAuthOrAiToken, requireAiScope('submissions:read'), aiApiRateLimit, async (req, res) => {
   try {
     const data = await aiListSubmissions(req.user.uid, req.params.formId, req.query.limit);
     return res.json(data);
@@ -1841,7 +2833,18 @@ app.get('/api/ai/v1/forms/:formId/submissions', requireAuthOrAiToken, aiApiRateL
   }
 });
 
-// Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint
+// Streamable HTTP Model Context Protocol (MCP) endpoints (2025-06-18 & 2025-03-26)
+app.get('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, (_req, res) => {
+  res.setHeader('Allow', 'POST, DELETE, OPTIONS');
+  return res.status(405).json({
+    error: 'This MCP server uses stateless Streamable HTTP over POST.',
+  });
+});
+
+app.delete('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, (_req, res) => {
+  return res.status(204).end();
+});
+
 app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) => {
   const origin = resolveRequestBaseUrl(req);
   const rpc = req.body;
@@ -1853,17 +2856,23 @@ app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) =
     });
   }
 
+  const incomingSessionId = String(req.headers['mcp-session-id'] || '').trim();
   const { id, method, params = {} } = rpc;
   const reply = (result) => res.json({ jsonrpc: '2.0', id, result });
   const replyError = (code, message) => res.json({ jsonrpc: '2.0', id, error: { code, message } });
 
   try {
     if (method === 'initialize') {
+      const protocolVersion = negotiateMcpProtocolVersion(params?.protocolVersion);
+      const sessionId = incomingSessionId || `isf_mcp_${createShortId(16)}`;
+      res.setHeader('Mcp-Session-Id', sessionId);
+      res.setHeader('MCP-Protocol-Version', protocolVersion);
       return reply({
-        protocolVersion: '2025-03-26',
+        protocolVersion,
         capabilities: {
           tools: { listChanged: false },
           prompts: { listChanged: false },
+          resources: { listChanged: false },
         },
         serverInfo: {
           name: 'isiform-mcp',
@@ -1872,8 +2881,12 @@ app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) =
       });
     }
 
-    if (method === 'notifications/initialized') {
-      return res.status(204).end();
+    if (incomingSessionId) {
+      res.setHeader('Mcp-Session-Id', incomingSessionId);
+    }
+
+    if (method === 'notifications/initialized' || (method.startsWith('notifications/') && id === undefined)) {
+      return res.status(202).end();
     }
 
     if (method === 'ping') {
@@ -1882,6 +2895,10 @@ app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) =
 
     if (method === 'tools/list') {
       return reply({ tools: [...MCP_TOOLS] });
+    }
+
+    if (method === 'resources/list') {
+      return reply({ resources: [] });
     }
 
     if (method === 'prompts/list') {
@@ -1909,6 +2926,30 @@ app.post('/api/ai/mcp', requireAuthOrAiToken, aiApiRateLimit, async (req, res) =
 
     if (method === 'tools/call') {
       const toolName = params.name;
+      const requiredScope = MCP_TOOL_REQUIRED_SCOPES[toolName];
+      if (requiredScope && !hasRequiredScope(req.user?.scopes, requiredScope)) {
+        res.setHeader(
+          'WWW-Authenticate',
+          buildMcpWwwAuthenticateHeader({
+            baseUrl: origin,
+            error: 'insufficient_scope',
+            errorDescription: `Tool ${toolName} requires scope ${requiredScope}.`,
+            scope: requiredScope,
+          })
+        );
+        return reply({
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: `Insufficient OAuth scope. Tool "${toolName}" requires "${requiredScope}".`,
+              }),
+            },
+          ],
+          isError: true,
+        });
+      }
+
       const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
       let payload;
 

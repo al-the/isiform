@@ -1,0 +1,38 @@
+{
+  "name": "isiform",
+  "version": "1.1.0",
+  "description": "Minimalist document-first form designer for isiform. Draft, validate, edit, publish, and inspect forms via OAuth 2.1 remote MCP.",
+  "author": {
+    "name": "Malim AI Labs Social Enterprise",
+    "url": "https://isiform.dev"
+  },
+  "homepage": "https://isiform.dev",
+  "repository": "https://github.com/al-the/isiform",
+  "license": "MIT",
+  "keywords": [
+    "forms",
+    "survey",
+    "quiz",
+    "form-builder",
+    "mcp",
+    "e2ee",
+    "isiform"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "isiform",
+    "shortDescription": "Design, validate, edit, and publish minimalist document-first forms",
+    "longDescription": "Connect to your isiform workspace with OAuth 2.1 to draft clean forms, add conditional logic or multi-page flows, validate specifications, publish live links, and review submission counts while preserving zero-knowledge E2EE privacy.",
+    "developerName": "Malim AI Labs Social Enterprise",
+    "category": "Productivity",
+    "websiteURL": "https://isiform.dev",
+    "privacyPolicyURL": "https://github.com/al-the/isiform/blob/main/TERMS.md",
+    "termsOfServiceURL": "https://github.com/al-the/isiform/blob/main/TERMS.md",
+    "defaultPrompt": [
+      "Design a short Event RSVP form with name, email, attendance yes/no, and dietary notes as a draft on isiform.",
+      "Inspect my existing isiform forms and suggest improvements to boost completion rate."
+    ],
+    "brandColor": "#111111"
+  }
+}

@@ -53,6 +53,7 @@ import BlockStreamEditor from './components/BlockStreamEditor.jsx';
 import RespondentRuntime from './components/RespondentRuntime.jsx';
 import LandingPage from './components/LandingPage.jsx';
 import RoadmapPage from './components/RoadmapPage.jsx';
+import OAuthConsentPage from './components/OAuthConsentPage.jsx';
 import WorkspaceSidebar from './components/WorkspaceSidebar.jsx';
 import {
   SubmissionsPanel,
@@ -453,6 +454,10 @@ export default function App() {
 
   const trackerMatch = pathname.match(/^\/track\/([a-zA-Z0-9_-]+)/);
   if (trackerMatch) return <PublicStatusTrackerRoute submissionId={trackerMatch[1]} />;
+
+  if (/^\/oauth\/authorize\/?$/i.test(pathname)) {
+    return <OAuthConsentPage />;
+  }
 
   if (/^\/(?:roadmap|timeline|changelog)\/?$/i.test(pathname)) {
     return (

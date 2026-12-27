@@ -15,7 +15,7 @@ function makeFakeJwt(payload) {
 
 test('isValidEmailAddress accepts valid emails and rejects malformed values', () => {
   assert.equal(isValidEmailAddress('owner@example.com'), true);
-  assert.equal(isValidEmailAddress('al@alfoundation.my'), true);
+  assert.equal(isValidEmailAddress('owner@example.org'), true);
   assert.equal(isValidEmailAddress('not-an-email'), false);
   assert.equal(isValidEmailAddress('bad@domain'), false);
   assert.equal(isValidEmailAddress(''), false);
@@ -23,18 +23,18 @@ test('isValidEmailAddress accepts valid emails and rejects malformed values', ()
 
 test('extractFirebaseTokenEmail extracts top-level or firebase identity email matching project aud', () => {
   const tok1 = makeFakeJwt({
-    aud: 'esoteric-variety-4tpdm',
+    aud: 'test-project-id',
     sub: 'uid_123',
     email: 'owner@isiform.dev',
   });
-  assert.equal(extractFirebaseTokenEmail(tok1, 'esoteric-variety-4tpdm'), 'owner@isiform.dev');
+  assert.equal(extractFirebaseTokenEmail(tok1, 'test-project-id'), 'owner@isiform.dev');
   assert.equal(extractFirebaseTokenEmail(tok1, 'wrong-project'), '');
 
   const tok2 = makeFakeJwt({
-    aud: 'esoteric-variety-4tpdm',
+    aud: 'test-project-id',
     firebase: { identities: { email: ['fallback@isiform.dev'] } },
   });
-  assert.equal(extractFirebaseTokenEmail(tok2, 'esoteric-variety-4tpdm'), 'fallback@isiform.dev');
+  assert.equal(extractFirebaseTokenEmail(tok2, 'test-project-id'), 'fallback@isiform.dev');
   assert.equal(extractFirebaseTokenEmail('malformed.token'), '');
 });
 

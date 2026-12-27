@@ -1,3 +1,5 @@
+import { resolvePublicOrigin } from '../../shared/oauth.js';
+
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
   'connection',
@@ -34,6 +36,9 @@ export async function onRequest(context) {
       headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
     });
   }
+  const publicOrigin = resolvePublicOrigin({
+    currentOrigin: incomingUrl.origin,
+  });
   const targetUrl = `${apiOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
 
   const headers = new Headers();
@@ -43,15 +48,17 @@ export async function onRequest(context) {
     }
   }
 
-  // Forward the true visitor IP and original host so backend rate limiting & logging work accurately
+  // Forward the true visitor IP and public origin so backend rate limiting & OAuth links never leak API_ORIGIN
   const clientIp = request.headers.get('CF-Connecting-IP');
   if (clientIp) {
     headers.set('CF-Connecting-IP', clientIp);
     const existingForwarded = request.headers.get('X-Forwarded-For');
     headers.set('X-Forwarded-For', existingForwarded ? `${existingForwarded}, ${clientIp}` : clientIp);
   }
-  headers.set('X-Forwarded-Host', incomingUrl.host);
-  headers.set('X-Forwarded-Proto', incomingUrl.protocol.replace(':', ''));
+  const publicParsed = new URL(publicOrigin);
+  headers.set('X-Forwarded-Host', publicParsed.host);
+  headers.set('X-Forwarded-Proto', publicParsed.protocol.replace(':', ''));
+  headers.set('X-Isiform-Public-Origin', publicOrigin);
 
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
@@ -64,7 +71,7 @@ export async function onRequest(context) {
       body: hasBody ? request.body : undefined,
       redirect: 'manual',
     });
-  } catch (err) {
+  } catch {
     return new Response(
       JSON.stringify({ error: 'Upstream API is temporarily unavailable.' }),
       {
@@ -79,8 +86,13 @@ export async function onRequest(context) {
 
   const responseHeaders = new Headers();
   for (const [key, value] of upstreamResponse.headers.entries()) {
-    if (!HOP_BY_HOP_RESPONSE_HEADERS.has(key.toLowerCase())) {
-      responseHeaders.set(key, value);
+    const lowerKey = key.toLowerCase();
+    if (!HOP_BY_HOP_RESPONSE_HEADERS.has(lowerKey)) {
+      if (lowerKey === 'location' && value.startsWith(apiOrigin)) {
+        responseHeaders.set(key, `${publicOrigin}${value.slice(apiOrigin.length)}`);
+      } else {
+        responseHeaders.set(key, value);
+      }
     }
   }
 

@@ -4,6 +4,8 @@ coverage/
 .env
 .env.*
 !.env.example
+firebase-applet-config.json
+.firebaserc
 *.log
 .DS_Store
 .vscode/
