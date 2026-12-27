@@ -50,16 +50,39 @@ export default function OAuthConsentPage() {
     };
   }, []);
 
+  const [retryNonce, setRetryNonce] = useState(0);
+
   useEffect(() => {
     let active = true;
+    async function fetchAuthorizeContext() {
+      const requestInit = {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(oauthParams),
+      };
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          return await fetch('/api/oauth/authorize-context', requestInit);
+        } catch (err) {
+          lastErr = err;
+          if (attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 450));
+          }
+        }
+      }
+      throw lastErr || new Error('Unable to reach isiform authorization service.');
+    }
+
     async function loadContext() {
       setLoadingContext(true);
       setErrorMsg('');
       try {
-        const qs = typeof window !== 'undefined' ? window.location.search : '';
-        const resp = await fetch(`/api/oauth/authorize-context${qs}`, {
-          headers: { Accept: 'application/json' },
-        });
+        const resp = await fetchAuthorizeContext();
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
           throw new Error(data.error || 'Invalid OAuth authorization request.');
@@ -70,7 +93,11 @@ export default function OAuthConsentPage() {
         }
       } catch (err) {
         if (active) {
-          setErrorMsg(err?.message || 'Unable to validate authorization request.');
+          setErrorMsg(
+            err?.message === 'Failed to fetch'
+              ? 'Could not reach the authorization service. Check your connection or ad/privacy blocker and try again.'
+              : err?.message || 'Unable to validate authorization request.'
+          );
         }
       } finally {
         if (active) setLoadingContext(false);
@@ -80,7 +107,7 @@ export default function OAuthConsentPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [oauthParams, retryNonce]);
 
   const toggleScope = (scopeName) => {
     setSelectedScopes((prev) =>
@@ -118,6 +145,7 @@ export default function OAuthConsentPage() {
       const idToken = await user.getIdToken();
       const resp = await fetch('/api/oauth/approve', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
@@ -176,7 +204,14 @@ export default function OAuthConsentPage() {
               <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-secondary)', lineHeight: 1.6 }}>
                 {errorMsg || 'This connection link is missing required OAuth 2.1 parameters.'}
               </p>
-              <div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setRetryNonce((n) => n + 1)}
+                >
+                  Try again
+                </button>
                 <a href="/" className="btn btn-outline">
                   Return to isiform
                 </a>

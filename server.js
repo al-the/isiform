@@ -1505,14 +1505,22 @@ function requireAiScope(requiredScope) {
 
 function extractClientCredentialsFromRequest(req) {
   const authHeader = String(req.headers.authorization || '').trim();
-  if (authHeader.startsWith('Basic ')) {
+  const basicMatch = /^basic\s+(.+)$/i.exec(authHeader);
+  if (basicMatch) {
     try {
-      const decoded = Buffer.from(authHeader.slice(6).trim(), 'base64').toString('utf8');
+      const decoded = Buffer.from(basicMatch[1].trim(), 'base64').toString('utf8');
       const colonIdx = decoded.indexOf(':');
       if (colonIdx > 0) {
+        const decodePart = (val) => {
+          try {
+            return decodeURIComponent(val.replace(/\+/g, '%20'));
+          } catch {
+            return val;
+          }
+        };
         return {
-          clientId: decodeURIComponent(decoded.slice(0, colonIdx)),
-          clientSecret: decodeURIComponent(decoded.slice(colonIdx + 1)),
+          clientId: decodePart(decoded.slice(0, colonIdx)),
+          clientSecret: decodePart(decoded.slice(colonIdx + 1)),
           authMethod: 'client_secret_basic',
         };
       }
@@ -1700,17 +1708,32 @@ app.post('/oauth/register', oauthRegisterRateLimit, async (req, res) => {
   }
 });
 
-// Consent screen validation helper (used by React SPA at /oauth/authorize)
-app.get('/api/oauth/authorize-context', oauthTokenRateLimit, async (req, res) => {
+// Consent screen validation helper (used by React SPA at /oauth/authorize).
+// Supports POST (JSON body, avoiding URL length/filter issues with long Google Account Linking state
+// and redirect_uri URLs) as well as GET query params for backwards compatibility.
+const MAX_OAUTH_STATE_LENGTH = 8192;
+
+function isConfidentialOAuthClient(client) {
+  return Boolean(
+    client &&
+      client.clientSecretHash &&
+      client.tokenEndpointAuthMethod &&
+      client.tokenEndpointAuthMethod !== 'none'
+  );
+}
+
+async function handleOAuthAuthorizeContext(req, res) {
   setOAuthNoStoreHeaders(res);
   try {
-    const responseType = String(req.query.response_type || '').trim();
-    const clientId = String(req.query.client_id || '').trim();
-    const redirectUri = String(req.query.redirect_uri || '').trim();
-    const state = String(req.query.state || '').trim().slice(0, 512);
-    const codeChallenge = String(req.query.code_challenge || '').trim();
-    const codeChallengeMethod = String(req.query.code_challenge_method || '').trim();
-    const rawResource = String(req.query.resource || '').trim();
+    const params =
+      req.method === 'POST' && req.body && typeof req.body === 'object' ? req.body : req.query;
+    const responseType = String(params.response_type || '').trim();
+    const clientId = String(params.client_id || '').trim();
+    const redirectUri = String(params.redirect_uri || '').trim();
+    const state = String(params.state || '').trim().slice(0, MAX_OAUTH_STATE_LENGTH);
+    const codeChallenge = String(params.code_challenge || '').trim();
+    const codeChallengeMethod = String(params.code_challenge_method || '').trim();
+    const rawResource = String(params.resource || '').trim();
     const baseUrl = resolveRequestBaseUrl(req);
 
     if (responseType !== 'code') {
@@ -1734,10 +1757,13 @@ app.get('/api/oauth/authorize-context', oauthTokenRateLimit, async (req, res) =>
     if (!isValidOAuthRedirectUri(redirectUri)) {
       return res.status(400).json({ error: 'Invalid redirect_uri.' });
     }
-    if (codeChallengeMethod !== 'S256' || !isValidPkceChallenge(codeChallenge)) {
-      return res.status(400).json({
-        error: 'PKCE with code_challenge_method=S256 is required.',
-      });
+    const hasPkce = Boolean(codeChallenge || codeChallengeMethod);
+    if (hasPkce || !isConfidentialOAuthClient(client)) {
+      if (codeChallengeMethod !== 'S256' || !isValidPkceChallenge(codeChallenge)) {
+        return res.status(400).json({
+          error: 'PKCE with code_challenge_method=S256 is required.',
+        });
+      }
     }
     if (rawResource && !isMatchingMcpResource(rawResource, baseUrl)) {
       return res.status(400).json({
@@ -1745,7 +1771,7 @@ app.get('/api/oauth/authorize-context', oauthTokenRateLimit, async (req, res) =>
       });
     }
 
-    const requestedScopes = normalizeOAuthScopes(String(req.query.scope || ''), {
+    const requestedScopes = normalizeOAuthScopes(String(params.scope || ''), {
       fallbackToDefault: true,
     });
     const allowedSet = new Set(Array.isArray(client.scopes) ? client.scopes : DEFAULT_OAUTH_SCOPES);
@@ -1768,7 +1794,10 @@ app.get('/api/oauth/authorize-context', oauthTokenRateLimit, async (req, res) =>
     console.error('OAuth authorize-context error:', err);
     return res.status(500).json({ error: 'Unable to validate authorization request.' });
   }
-});
+}
+
+app.get('/api/oauth/authorize-context', oauthTokenRateLimit, handleOAuthAuthorizeContext);
+app.post('/api/oauth/authorize-context', oauthTokenRateLimit, handleOAuthAuthorizeContext);
 
 // Interactive consent decision (called by signed-in user on /oauth/authorize)
 app.post('/api/oauth/approve', requireAuth, oauthTokenRateLimit, async (req, res) => {
@@ -1778,7 +1807,7 @@ app.post('/api/oauth/approve', requireAuth, oauthTokenRateLimit, async (req, res
     const decision = String(body.decision || '').trim();
     const clientId = String(body.clientId || '').trim();
     const redirectUri = String(body.redirectUri || '').trim();
-    const state = String(body.state || '').trim().slice(0, 512);
+    const state = String(body.state || '').trim().slice(0, MAX_OAUTH_STATE_LENGTH);
     const codeChallenge = String(body.codeChallenge || '').trim();
     const codeChallengeMethod = String(body.codeChallengeMethod || '').trim();
     const rawResource = String(body.resource || '').trim();
@@ -1813,8 +1842,11 @@ app.post('/api/oauth/approve', requireAuth, oauthTokenRateLimit, async (req, res
     if (decision !== 'allow') {
       return res.status(400).json({ error: 'Decision must be "allow" or "deny".' });
     }
-    if (codeChallengeMethod !== 'S256' || !isValidPkceChallenge(codeChallenge)) {
-      return res.status(400).json({ error: 'PKCE S256 code_challenge is required.' });
+    const hasPkce = Boolean(codeChallenge || codeChallengeMethod);
+    if (hasPkce || !isConfidentialOAuthClient(client)) {
+      if (codeChallengeMethod !== 'S256' || !isValidPkceChallenge(codeChallenge)) {
+        return res.status(400).json({ error: 'PKCE S256 code_challenge is required.' });
+      }
     }
     if (rawResource && !isMatchingMcpResource(rawResource, baseUrl)) {
       return res.status(400).json({ error: 'Invalid resource indicator.' });
@@ -1834,8 +1866,8 @@ app.post('/api/oauth/approve', requireAuth, oauthTokenRateLimit, async (req, res
       clientName: client.clientName || 'AI Assistant',
       ownerId: req.user.uid,
       redirectUri,
-      codeChallenge,
-      codeChallengeMethod: 'S256',
+      codeChallenge: hasPkce ? codeChallenge : '',
+      codeChallengeMethod: hasPkce ? 'S256' : '',
       scopes: approvedScopes,
       resource: normalizeResourceUri(rawResource, baseUrl),
       createdAt: new Date(nowMs).toISOString(),
@@ -1872,10 +1904,10 @@ app.post('/oauth/token', oauthTokenRateLimit, async (req, res) => {
       const codeVerifier = String(body.code_verifier || '').trim();
       const rawResource = String(body.resource || '').trim();
 
-      if (!code || !codeVerifier) {
+      if (!code) {
         return res.status(400).json({
           error: 'invalid_request',
-          error_description: 'Missing code or code_verifier.',
+          error_description: 'Missing authorization code.',
         });
       }
 
@@ -1925,7 +1957,8 @@ app.post('/oauth/token', oauthTokenRateLimit, async (req, res) => {
         .collection(OAUTH_CLIENTS_COLLECTION)
         .doc(codeData.clientId)
         .get();
-      if (!clientSnap.exists || !verifyOAuthClientAuth(clientSnap.data(), creds)) {
+      const clientDoc = clientSnap.exists ? clientSnap.data() : null;
+      if (!clientDoc || !verifyOAuthClientAuth(clientDoc, creds)) {
         return res.status(401).json({
           error: 'invalid_client',
           error_description: 'Client authentication failed.',
@@ -1946,12 +1979,20 @@ app.post('/oauth/token', oauthTokenRateLimit, async (req, res) => {
         });
       }
 
-      const pkceValid = await verifyPkceS256(codeVerifier, codeData.codeChallenge);
-      if (!pkceValid) {
-        return res.status(400).json({
-          error: 'invalid_grant',
-          error_description: 'PKCE code_verifier verification failed.',
-        });
+      if (codeData.codeChallenge || !isConfidentialOAuthClient(clientDoc)) {
+        if (!codeVerifier) {
+          return res.status(400).json({
+            error: 'invalid_request',
+            error_description: 'Missing code_verifier for PKCE S256.',
+          });
+        }
+        const pkceValid = await verifyPkceS256(codeVerifier, codeData.codeChallenge);
+        if (!pkceValid) {
+          return res.status(400).json({
+            error: 'invalid_grant',
+            error_description: 'PKCE code_verifier verification failed.',
+          });
+        }
       }
 
       const accessToken = `isf_oat_${crypto.randomBytes(32).toString('base64url')}`;
