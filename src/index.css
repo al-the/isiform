@@ -4525,16 +4525,16 @@ html.is-transparent-embed body {
 .petition-counter-card.is-live-outside {
   width: 100%;
   max-width: 740px;
-  margin: 0 auto 18px;
-  padding: 16px 20px 14px;
+  margin: 0 auto 16px;
+  padding: 6px 4px 10px;
   background: transparent;
-  border-color: var(--border);
+  border-color: transparent;
   box-shadow: none;
 }
 
 .petition-counter-card.is-live-outside.is-pulsing {
   background: transparent;
-  border-color: var(--border-strong);
+  border-color: transparent;
   box-shadow: none;
 }
 
@@ -4590,12 +4590,18 @@ html.is-transparent-embed body {
   animation: petitionDotPulse 2.2s var(--ease-zen) infinite;
 }
 
-.petition-status-pill.is-closed .petition-live-dot {
+.petition-status-pill.is-closed .petition-live-dot,
+.petition-live-dot.is-closed {
   background: var(--fg-faint);
   animation: none;
 }
 
-.petition-status-pill.is-closed .petition-live-dot::after {
+.petition-status-pill.is-closed .petition-live-dot::after,
+.petition-live-dot.is-closed::after {
+  display: none;
+}
+
+.petition-mobile-dot {
   display: none;
 }
 
@@ -4607,6 +4613,16 @@ html.is-transparent-embed body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+.petition-meta-desktop-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.petition-meta-mobile-only {
+  display: none;
 }
 
 .petition-counter-readout {
@@ -4837,7 +4853,7 @@ html.is-transparent-embed body {
 
 .is-transparent-embed .petition-counter-card {
   background: transparent;
-  border-color: rgba(15, 23, 42, 0.12);
+  border-color: transparent;
   box-shadow: none;
 }
 
@@ -4930,13 +4946,90 @@ html.is-transparent-embed body {
 
 @media (max-width: 640px) {
   .petition-counter-card {
-    padding: 15px 16px 14px;
-    margin-bottom: 22px;
+    padding: 14px 15px 13px;
+    margin-bottom: 20px;
+    gap: 8px;
   }
 
   .petition-counter-card.is-live-outside {
-    padding: 13px 16px 12px;
-    margin-bottom: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 0 4px 2px;
+    margin: 0 auto 12px;
+  }
+
+  .petition-counter-card.is-live-outside .petition-counter-readout {
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+    gap: 5px 6px;
+    min-width: 0;
+  }
+
+  .petition-counter-card.is-live-outside .petition-mobile-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 2px;
+  }
+
+  .petition-counter-card.is-live-outside .petition-count-value {
+    font-size: 1.05rem;
+    line-height: 1.1;
+  }
+
+  .petition-counter-card.is-live-outside .petition-count-target {
+    font-size: 12.5px;
+    gap: 4px;
+  }
+
+  .petition-counter-card.is-live-outside .petition-infinity-glyph {
+    font-size: 13px;
+  }
+
+  .petition-counter-card.is-live-outside .petition-counter-top {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+    gap: 0;
+  }
+
+  .petition-counter-card.is-live-outside .petition-status-pill {
+    display: none;
+  }
+
+  .petition-counter-card.is-live-outside .petition-meta-tag {
+    font-size: 11.5px;
+  }
+
+  .petition-counter-card.is-live-outside .petition-meta-desktop-only {
+    display: none;
+  }
+
+  .petition-counter-card.is-live-outside .petition-meta-mobile-only {
+    display: inline;
+  }
+
+  .petition-counter-card.is-live-outside .petition-bar-shell {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding: 0;
+  }
+
+  .petition-counter-card.is-live-outside .petition-bar-track {
+    height: 8px;
+  }
+
+  .petition-counter-card.is-live-outside .petition-bar-glow {
+    top: 2px;
+    height: 7px;
+    filter: blur(7px);
+  }
+
+  .petition-counter-card.is-live-outside .petition-counter-caption {
+    display: none;
   }
 }
 
