@@ -594,8 +594,8 @@ export default function CybersecurityPage({
                   <h3>Private Storage &amp; Account Isolation</h3>
                   <p>
                     Every form, draft, and submission is strictly scoped to its owner. Uploaded
-                    files sit in private Cloudflare R2 storage with public bucket access disabled
-                    and owner-checked downloads.
+                    files are stored in private storage with public access disabled and
+                    owner-verified downloads.
                   </p>
                 </article>
 
@@ -615,11 +615,10 @@ export default function CybersecurityPage({
                   <div className="cyber-pillar-icon" aria-hidden="true">
                     <CheckCircle2 size={18} />
                   </div>
-                  <h3>100% Open Source &amp; Monthly Audits</h3>
+                  <h3>100% Open Source &amp; Monthly Checks</h3>
                   <p>
-                    No hidden black boxes. Anyone can inspect our code on GitHub, review our
-                    database access rules, and follow our routine monthly security monitoring
-                    reports below.
+                    No hidden black boxes. Anyone can inspect our code on GitHub and review our
+                    monthly security status summaries below.
                   </p>
                 </article>
               </div>
@@ -629,9 +628,9 @@ export default function CybersecurityPage({
             <section className="cyber-section" aria-labelledby="cyber-reports-heading">
               <div className="cyber-section-head">
                 <h2 id="cyber-reports-heading" className="cyber-section-title">
-                  Detailed security reports
+                  Monthly security reports
                 </h2>
-                <span className="cyber-section-meta">Monthly monitoring &amp; audits</span>
+                <span className="cyber-section-meta">Routine status summaries</span>
               </div>
 
               <ul className="cyber-report-list">
@@ -661,7 +660,7 @@ export default function CybersecurityPage({
                         )}
                       </div>
                       <span className="cyber-report-cta" aria-hidden="true">
-                        <span>Read report</span>
+                        <span>Read summary</span>
                         <ArrowRight size={15} />
                       </span>
                     </a>
@@ -697,7 +696,7 @@ export default function CybersecurityPage({
                 </summary>
                 <div className="cyber-faq-answer">
                   <p>
-                    File attachments are stored in a private Cloudflare R2 bucket with public access
+                    File attachments are stored in private cloud storage with public access
                     disabled. Files can only be downloaded after verifying the form owner&apos;s
                     signed-in session, and encrypted forms also encrypt the file bytes and hide the
                     original filename before upload.
@@ -711,11 +710,8 @@ export default function CybersecurityPage({
                 </summary>
                 <div className="cyber-faq-answer">
                   <p>
-                    We run automated tests and database rule checks on every code change, and we
-                    publish a routine cybersecurity monitoring review each month tracking
-                    dependencies, security headers, infrastructure health, and open hardening items
-                    with clear fix timelines (24 hours for Critical, 7 days for High, 30 days for
-                    Medium).
+                    We run automated tests, dependency audits, and database rule checks on every
+                    update, and publish a brief monthly security status summary.
                   </p>
                 </div>
               </details>

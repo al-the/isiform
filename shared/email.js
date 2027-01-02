@@ -34,14 +34,20 @@ function decodeBase64UrlUtf8(segment) {
  * Extracts the authenticated user's sign-in email from a Firebase ID token payload
  * AFTER the token has been verified by Firebase Admin (/verify-owner or verifyIdToken).
  */
-export function extractFirebaseTokenEmail(idToken, expectedProjectId = '') {
+export function extractFirebaseTokenEmail(idToken, expectedProjectId = '', { requireVerified = false } = {}) {
   if (typeof idToken !== 'string') return '';
   const parts = idToken.trim().split('.');
   if (parts.length !== 3) return '';
   try {
     const payload = JSON.parse(decodeBase64UrlUtf8(parts[1]));
     if (!payload || typeof payload !== 'object') return '';
-    if (expectedProjectId && payload.aud && payload.aud !== expectedProjectId) {
+    if (expectedProjectId && payload.aud !== expectedProjectId) {
+      return '';
+    }
+    if (payload.email_verified === false) {
+      return '';
+    }
+    if (requireVerified && payload.email_verified !== true) {
       return '';
     }
     const direct = normalizeEmailAddress(payload.email);
@@ -127,9 +133,12 @@ export function buildOwnerNotificationEmail({
   workspaceUrl = 'https://isiform.dev',
   trackUrl = '',
 }) {
-  const cleanTitle = String(formTitle || 'Untitled form').trim().slice(0, 200) || 'Untitled form';
-  const cleanFormId = String(formId || '').trim().slice(0, 40);
-  const cleanSubId = String(submissionId || 'recorded').trim().slice(0, 80) || 'recorded';
+  const cleanTitle =
+    String(formTitle || 'Untitled form').replace(/[\r\n]+/g, ' ').trim().slice(0, 200) ||
+    'Untitled form';
+  const cleanFormId = String(formId || '').replace(/[\r\n]+/g, '').trim().slice(0, 40);
+  const cleanSubId =
+    String(submissionId || 'recorded').replace(/[\r\n]+/g, '').trim().slice(0, 80) || 'recorded';
   const submittedAtLabel = formatSubmittedAtUtc(submittedAt);
   const safeTitle = escapeEmailHtml(cleanTitle);
   const safeFormId = escapeEmailHtml(cleanFormId);

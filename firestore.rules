@@ -21,7 +21,7 @@ rules_version = '2';
 //   - createdAt: string (required, immutable, 20..40 chars ISO-8601)
 //   - updatedAt: string (required, mutable by owner, 20..40 chars ISO-8601)
 //   - publishedAt: string (required, server-immutable on client, 0..40 chars, '' or ISO-8601; must be '' on client create)
-//   - workspaceId: string (optional, mutable by owner, 0..40 chars, '' or ^[a-zA-Z0-9_-]+$)
+//   - workspaceId: string (optional, mutable by owner, 0..40 chars, '' or ^[a-zA-Z0-9_-]+$; non-empty value must reference an existing workspace owned by request.auth.uid)
 //
 // Collection: /workspaces/{workspaceId}
 // Document ID: ws_<shortId> matching ^[a-zA-Z0-9_-]+$ (1..40 chars)
@@ -53,7 +53,7 @@ rules_version = '2';
 //   - id: string (required, immutable, 1..64 chars, ^[a-zA-Z0-9_-]+$, must equal webhookId)
 //   - formId: string (required, immutable, 1..40 chars, ^[a-zA-Z0-9_-]+$, must reference an existing form owned by request.auth.uid)
 //   - ownerId: string (required, immutable, 1..128 chars, must equal request.auth.uid)
-//   - url: string (required, immutable, 8..500 chars, https:// only, rejects loopback/private/link-local/internal hosts)
+//   - url: string (required, immutable, 8..500 chars, https:// only, rejects loopback/private/link-local/reserved/mixed-radix/internal hosts)
 //   - description: string (required, immutable, 0..160 chars)
 //   - signingLabel: string (required, immutable, 1..128 chars)
 //   - isActive: bool (required, mutable by owner)
@@ -70,8 +70,14 @@ rules_version = '2';
 //
 // - /forms/{formId}:
 //     get, list: owner only (resource.data.ownerId == request.auth.uid); public respondents read via server.js GET /api/public/forms/:formId
-//     create: authenticated owner (ownerId == request.auth.uid, id == formId, safe initial DRAFT/empty-published/zero-count values)
-//     update: owner only -> mutable fields: [title, hasDraftBlocks, isClosed, draftBlocksJson, questionsJson, settingsJson, updatedAt]; server-owned status/publishedBlocksJson/publishedAt/submissionCount locked
+//     create: authenticated owner (ownerId == request.auth.uid, id == formId, safe initial DRAFT/empty-published/zero-count values, optional workspaceId owned by caller)
+//     update: owner only -> mutable fields: [title, hasDraftBlocks, isClosed, draftBlocksJson, questionsJson, settingsJson, updatedAt, workspaceId (if newly assigned, must exist and be owned by caller)]; server-owned status/publishedBlocksJson/publishedAt/submissionCount locked
+//     delete: owner only (resource.data.ownerId == request.auth.uid)
+//
+// - /workspaces/{workspaceId}:
+//     get, list: owner only (resource.data.ownerId == request.auth.uid)
+//     create: authenticated owner (ownerId == request.auth.uid, id == workspaceId)
+//     update: owner only -> mutable fields: [name, updatedAt]; id/ownerId/createdAt locked
 //     delete: owner only (resource.data.ownerId == request.auth.uid)
 //
 // - /submissions/{submissionId}:
@@ -120,11 +126,12 @@ service cloud.firestore {
     function isDisallowedWebhookHost(lowerUrl) {
       return lowerUrl.matches("^https://([a-z0-9-]+\\.)*(localhost|internal|local)(:[0-9]{1,5})?([/?#].*)?$")
         || lowerUrl.matches("^https://(0|10|127|22[4-9]|2[3-4][0-9]|25[0-5])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
-        || lowerUrl.matches("^https://(169\\.254|192\\.168)\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://(169\\.254|192\\.168|198\\.1[89])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://(192\\.0\\.[02]|198\\.51\\.100|203\\.0\\.113)\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
         || lowerUrl.matches("^https://172\\.(1[6-9]|2[0-9]|3[0-1])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
         || lowerUrl.matches("^https://100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.[0-9.]+(:[0-9]{1,5})?([/?#].*)?$")
-        || lowerUrl.matches("^https://(0[0-7]+\\.[0-7.]+|0x[0-9a-f]+\\.(0x[0-9a-f]+|[0-9]+)(\\.(0x[0-9a-f]+|[0-9]+))*)(:[0-9]{1,5})?([/?#].*)?$")
-        || lowerUrl.matches("^https://\\[(:|0|fc|fd|fe[89ab]|ff)[0-9a-f:]*\\](:[0-9]{1,5})?([/?#].*)?$");
+        || lowerUrl.matches("^https://(([0-9]+|0x[0-9a-f]+)\\.)*(0x[0-9a-f]+|0[0-9]+)(\\.([0-9]+|0x[0-9a-f]+))*(:[0-9]{1,5})?([/?#].*)?$")
+        || lowerUrl.matches("^https://\\[(:|0|fc|fd|fe[89ab]|ff|100::|100:0:|64:ff9b:|2001:db8:|2001:|2002:)[0-9a-f:]*\\](:[0-9]{1,5})?([/?#].*)?$");
     }
 
     function isValidHttpsWebhookUrl(url, maxLen) {
@@ -139,7 +146,7 @@ service cloud.firestore {
       return dateStr is string
         && dateStr.size() >= 20
         && dateStr.size() <= 40
-        && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+        && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$");
     }
 
     function isValidOptionalIsoDateString(dateStr) {
@@ -151,6 +158,11 @@ service cloud.firestore {
     function isOwnedParentForm(formId) {
       return exists(/databases/$(database)/documents/forms/$(formId))
         && get(/databases/$(database)/documents/forms/$(formId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOwnedParentWorkspace(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
     }
 
     // ========================================================================
@@ -354,7 +366,10 @@ service cloud.firestore {
         && request.resource.data.status == 'DRAFT'
         && request.resource.data.publishedBlocksJson == '[]'
         && request.resource.data.submissionCount == 0
-        && request.resource.data.publishedAt == '';
+        && request.resource.data.publishedAt == ''
+        && (!('workspaceId' in request.resource.data)
+          || request.resource.data.workspaceId == ''
+          || isOwnedParentWorkspace(request.resource.data.workspaceId));
 
       allow update: if isAuthenticated()
         && isValidShortId(formId, 40)
@@ -368,7 +383,11 @@ service cloud.firestore {
           'submissionCount',
           'createdAt',
           'publishedAt'
-        ]);
+        ])
+        && (!('workspaceId' in request.resource.data)
+          || request.resource.data.workspaceId == ''
+          || request.resource.data.workspaceId == resource.data.get('workspaceId', '')
+          || isOwnedParentWorkspace(request.resource.data.workspaceId));
 
       allow delete: if isAuthenticated()
         && isValidShortId(formId, 40)

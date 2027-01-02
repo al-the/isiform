@@ -20,10 +20,21 @@ const SCOPE_LABELS = {
   'submissions:read': 'View responses',
 };
 
-function formatConnectedAppName(rawName) {
+function isOfficialGoogleRedirectHost(redirectHost) {
+  const host = String(redirectHost || '').trim().toLowerCase().split(':')[0];
+  return (
+    host === 'gemini.google.com' ||
+    host === 'oauth-redirect.googleusercontent.com' ||
+    host.endsWith('.googleusercontent.com')
+  );
+}
+
+function formatConnectedAppName(rawName, redirectHost = '') {
   const clean = String(rawName || '').trim();
   if (!clean) return 'AI Assistant';
-  if (/^google$/i.test(clean)) return 'Google Gemini';
+  if (/^google$/i.test(clean) && isOfficialGoogleRedirectHost(redirectHost)) {
+    return 'Google Gemini';
+  }
   return clean;
 }
 
@@ -406,17 +417,36 @@ export function AiPluginPanel({ form, getIdToken }) {
                 <div style={{ display: 'grid', gap: 4 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--fg)' }}>
-                      {formatConnectedAppName(grant.clientName)}
+                      {formatConnectedAppName(grant.clientName, grant.redirectHost)}
                     </span>
                     <span className="ai-status-pill">
                       <span className="ai-status-dot" aria-hidden="true" />
                       Connected
                     </span>
+                    {grant.redirectHost && (
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: 11.5,
+                          color: 'var(--fg-muted)',
+                        }}
+                      >
+                        {grant.redirectHost}
+                      </span>
+                    )}
                   </div>
                   <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', lineHeight: 1.4 }}>
                     {formatFriendlyScopes(grant.scopes)}
                     <span style={{ margin: '0 6px' }}>·</span>
                     <span>Active {formatLastActive(grant.lastUsedAt || grant.createdAt)}</span>
+                    {grant.clientId && (
+                      <>
+                        <span style={{ margin: '0 6px' }}>·</span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>
+                          {grant.clientId}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
                 <button

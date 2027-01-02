@@ -53,10 +53,11 @@ function getPublicOrigin(incomingUrl) {
   });
 }
 
-function buildBackendHeaders(_env, extra = {}, incomingUrl = null) {
+function buildBackendHeaders(env, extra = {}, incomingUrl = null) {
   return {
     ...extra,
     'X-Isiform-Public-Origin': getPublicOrigin(incomingUrl),
+    ...(env?.PROXY_SHARED_SECRET ? { 'X-Isiform-Proxy-Auth': String(env.PROXY_SHARED_SECRET) } : {}),
   };
 }
 
@@ -71,7 +72,9 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
 
   const headers = new Headers();
   for (const [key, value] of request.headers.entries()) {
-    if (!HOP_BY_HOP_REQUEST_HEADERS.has(key.toLowerCase())) {
+    const lowerKey = key.toLowerCase();
+    // Strip hop-by-hop and all client-supplied x-isiform-* internal trust headers
+    if (!HOP_BY_HOP_REQUEST_HEADERS.has(lowerKey) && !lowerKey.startsWith('x-isiform-')) {
       headers.set(key, value);
     }
   }
@@ -92,9 +95,13 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
   headers.set('X-Forwarded-Host', publicParsed.host);
   headers.set('X-Forwarded-Proto', publicParsed.protocol.replace(':', ''));
   headers.set('X-Isiform-Public-Origin', publicOrigin);
+  if (env?.PROXY_SHARED_SECRET) {
+    headers.set('X-Isiform-Proxy-Auth', String(env.PROXY_SHARED_SECRET));
+  }
 
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
+  const maxAttempts = method === 'GET' || method === 'HEAD' ? 2 : 1;
   let bodyBuffer;
   if (hasBody) {
     try {
@@ -106,7 +113,7 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
 
   let upstreamResponse;
   let lastFetchError = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       upstreamResponse = await fetch(targetUrl, {
         method,
@@ -122,16 +129,7 @@ async function proxyApiRequest(request, env, extraHeaders = null) {
   }
 
   if (lastFetchError || !upstreamResponse) {
-    return new Response(
-      JSON.stringify({ error: 'Upstream API is temporarily unavailable.' }),
-      {
-        status: 502,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store',
-        },
-      }
-    );
+    return jsonResponse({ error: 'Upstream API is temporarily unavailable.' }, 502);
   }
 
   const responseHeaders = new Headers();
@@ -158,6 +156,45 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB hard cap
 const MAX_ENCRYPTED_UPLOAD_BYTES = MAX_UPLOAD_BYTES + 1024; // Allow small AES-GCM tag/overhead for 10 MB plaintext files
 const FORM_ID_RE = /^[a-zA-Z0-9_-]{3,40}$/;
 const FILE_KEY_RE = /^uploads\/([a-zA-Z0-9_-]{3,40})\/([a-f0-9-]{36})\/([^/]+)$/i;
+const SAFE_UPLOAD_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'application/zip',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/octet-stream',
+]);
+const uploadRateBuckets = new Map();
+
+function checkUploadRateLimit(ip) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxPerWindow = 15;
+  const cutoff = now - windowMs;
+  const key = ip || 'unknown';
+  const recent = (uploadRateBuckets.get(key) || []).filter((t) => t > cutoff);
+  if (recent.length >= maxPerWindow) return false;
+  recent.push(now);
+  uploadRateBuckets.set(key, recent);
+  if (uploadRateBuckets.size > 500) {
+    for (const [k, list] of uploadRateBuckets.entries()) {
+      const fresh = list.filter((t) => t > cutoff);
+      if (fresh.length === 0) uploadRateBuckets.delete(k);
+      else uploadRateBuckets.set(k, fresh);
+    }
+    if (uploadRateBuckets.size > 500) {
+      const oldestKey = uploadRateBuckets.keys().next().value;
+      if (oldestKey !== undefined) uploadRateBuckets.delete(oldestKey);
+    }
+  }
+  return true;
+}
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -165,6 +202,8 @@ function jsonResponse(body, status = 200) {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
     },
   });
 }
@@ -189,7 +228,12 @@ async function handleFileUpload(request, env, formId) {
     return jsonResponse({ error: 'Invalid form ID.' }, 400);
   }
 
-  // Verify the form exists and is accepting public submissions before storing bytes
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkUploadRateLimit(clientIp)) {
+    return jsonResponse({ error: 'Too many upload requests. Please try again shortly.' }, 429);
+  }
+
+  // Verify the form exists, is open, contains a FILE_UPLOAD block, and check E2EE requirements
   const apiOrigin = getApiOrigin(env);
   if (!apiOrigin) {
     return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
@@ -207,6 +251,21 @@ async function handleFileUpload(request, env, formId) {
     return jsonResponse({ error: 'This form is not accepting file uploads.' }, formCheck.status === 404 ? 404 : 403);
   }
 
+  let publicFormData = null;
+  try {
+    publicFormData = await formCheck.json();
+  } catch {
+    return jsonResponse({ error: 'Unable to verify form configuration.' }, 502);
+  }
+  if (publicFormData?.isClosed === true) {
+    return jsonResponse({ error: 'This form is closed and no longer accepting uploads.' }, 403);
+  }
+  const formBlocks = Array.isArray(publicFormData?.blocks) ? publicFormData.blocks : [];
+  if (!formBlocks.some((b) => b?.type === 'FILE_UPLOAD')) {
+    return jsonResponse({ error: 'This form does not accept file uploads.' }, 403);
+  }
+  const formRequiresE2ee = Boolean(publicFormData?.settings?.e2eeEnabled);
+
   const contentTypeHeader = request.headers.get('content-type') || '';
   if (!contentTypeHeader.toLowerCase().includes('multipart/form-data')) {
     return jsonResponse({ error: 'Expected multipart/form-data upload.' }, 400);
@@ -219,8 +278,15 @@ async function handleFileUpload(request, env, formId) {
     return jsonResponse({ error: 'Invalid upload payload.' }, 400);
   }
 
-  const isEncryptedUpload =
+  const clientMarkedEncrypted =
     formData.get('encrypted') === '1' || formData.get('encrypted') === 'true';
+  if (formRequiresE2ee && !clientMarkedEncrypted) {
+    return jsonResponse(
+      { error: 'This form requires end-to-end encrypted file uploads.' },
+      400
+    );
+  }
+  const isEncryptedUpload = formRequiresE2ee || clientMarkedEncrypted;
   const maxBytes = isEncryptedUpload ? MAX_ENCRYPTED_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
 
   const file = formData.get('file');
@@ -236,9 +302,12 @@ async function handleFileUpload(request, env, formId) {
 
   const objectId = crypto.randomUUID();
   const safeName = isEncryptedUpload ? `${objectId}.enc` : sanitizeFileName(file.name);
+  const rawMime = String(file.type || '').split(';')[0].trim().toLowerCase();
   const contentType = isEncryptedUpload
     ? 'application/octet-stream'
-    : file.type || 'application/octet-stream';
+    : SAFE_UPLOAD_MIME_TYPES.has(rawMime)
+      ? rawMime
+      : 'application/octet-stream';
   const key = `uploads/${formId}/${objectId}/${safeName}`;
 
   const customMetadata = isEncryptedUpload
@@ -415,7 +484,7 @@ function formatEmailAnswerValueHtml(val) {
   if (val === undefined || val === null || val === '') {
     return '<span style="color:#94a3b8;font-style:italic;">No answer</span>';
   }
-  if (typeof val === 'string' && val.startsWith('data:image/')) {
+  if (typeof val === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(val)) {
     return '<span style="display:inline-block;padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#ffffff;color:#334155;font-size:13px;font-style:italic;">Signed (image captured)</span>';
   }
   if (typeof val === 'object' && !Array.isArray(val) && val.__isiformEncryptedFile) {
@@ -593,40 +662,75 @@ async function handleReceiptEmail(request, env) {
 
   const formId = String(body?.formId || '').trim();
   const to = String(body?.to || '').trim();
+  const submissionId = String(body?.submissionId || '').trim();
+  const receiptToken = String(body?.receiptToken || '').trim();
   if (!FORM_ID_RE.test(formId)) {
     return jsonResponse({ error: 'Invalid form ID.' }, 400);
   }
   if (!EMAIL_RE.test(to) || to.length > 254) {
     return jsonResponse({ error: 'Invalid recipient email address.' }, 400);
   }
+  if (!submissionId || !/^[a-zA-Z0-9_-]{6,80}$/.test(submissionId) || !receiptToken) {
+    return jsonResponse({ error: 'A valid submission receipt token is required.' }, 403);
+  }
 
-  // Verify the form exists and is published (prevents open spam relay abuse)
+  // Verify the single-use HMAC receipt token and authoritative form metadata on the backend
   const apiOrigin = getApiOrigin(env);
   if (!apiOrigin) {
     return jsonResponse({ error: 'Backend API_ORIGIN secret is not configured.' }, 503);
   }
-  let formCheck;
+  const incomingUrl = new URL(request.url);
+  let verifyResp;
   try {
-    formCheck = await fetch(`${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}`, {
-      method: 'GET',
-      headers: buildBackendHeaders(env, { Accept: 'application/json' }, new URL(request.url)),
-    });
+    verifyResp = await fetch(
+      `${apiOrigin}/api/public/forms/${encodeURIComponent(formId)}/verify-receipt-token`,
+      {
+        method: 'POST',
+        headers: buildBackendHeaders(
+          env,
+          { 'Content-Type': 'application/json', Accept: 'application/json' },
+          incomingUrl
+        ),
+        body: JSON.stringify({ submissionId, receiptToken }),
+      }
+    );
   } catch {
-    return jsonResponse({ error: 'Unable to verify form status.' }, 502);
+    return jsonResponse({ error: 'Unable to verify submission receipt.' }, 502);
   }
-  if (!formCheck.ok) {
-    return jsonResponse({ error: 'Form not found or closed.' }, 404);
+  if (!verifyResp.ok) {
+    const errPayload = await verifyResp.json().catch(() => ({}));
+    return jsonResponse(
+      { error: errPayload?.error || 'Receipt token is invalid, expired, or already used.' },
+      verifyResp.status === 404 ? 404 : 403
+    );
   }
 
-  const formTitle = String(body?.formTitle || 'Form Response').slice(0, 200);
-  const submissionId = String(body?.submissionId || 'recorded').slice(0, 80);
-  const submittedAt = String(body?.submittedAt || new Date().toISOString()).slice(0, 60);
-  const isEncrypted = Boolean(body?.isEncrypted);
-  const trackUrl = sanitizeHttpUrl(body?.trackUrl || '');
+  const verified = await verifyResp.json().catch(() => null);
+  if (!verified?.ok) {
+    return jsonResponse({ error: 'Unable to authorize receipt email.' }, 403);
+  }
+
+  // Never trust client-supplied formTitle, isEncrypted, or arbitrary external trackUrl
+  const originUrl = getPublicOrigin(incomingUrl);
+  const formTitle =
+    String(verified.formTitle || 'Form Response').replace(/[\r\n]+/g, ' ').trim().slice(0, 200) ||
+    'Form Response';
+  const submittedAt = String(verified.submittedAt || body?.submittedAt || new Date().toISOString()).slice(0, 60);
+  const isEncrypted = Boolean(verified.isEncrypted);
+  const trackUrl =
+    verified.enableStatusTracker !== false
+      ? `${originUrl}/track/${encodeURIComponent(submissionId)}`
+      : '';
   const rawItems = Array.isArray(body?.items) ? body.items.slice(0, 120) : [];
   const items = rawItems.map((it) => ({
     label: String(it?.label || 'Question').slice(0, 300),
-    value: it?.value,
+    value: isEncrypted
+      ? it?.value && typeof it.value === 'object' && it.value.__isiformEncryptedFile
+        ? { __isiformEncryptedFile: true }
+        : it?.value !== null && it?.value !== undefined && it?.value !== ''
+          ? '[End-to-end encrypted]'
+          : null
+      : it?.value,
   }));
 
   let submittedAtLabel = submittedAt;
@@ -639,7 +743,6 @@ async function handleReceiptEmail(request, env) {
     // Keep raw string
   }
 
-  const originUrl = new URL(request.url).origin;
   const html = buildReceiptEmailHtml({
     formTitle,
     submissionId,
@@ -914,7 +1017,7 @@ async function handlePublicFormRespond(request, env, ctx, formId) {
 
   if (workerHandlesEmail && resp.status === 201 && FORM_ID_RE.test(formId)) {
     const resClone = resp.clone();
-    const publicOrigin = new URL(request.url).origin;
+    const publicOrigin = getPublicOrigin(new URL(request.url));
     const notifyTask = dispatchOwnerNotificationInWorker({
       env,
       formId,
@@ -932,7 +1035,20 @@ async function handlePublicFormRespond(request, env, ctx, formId) {
 }
 
 const PUBLIC_FORM_CSP =
-  "default-src 'self'; script-src 'self' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https:; frame-ancestors *; object-src 'none'; base-uri 'self'";
+  "default-src 'self'; script-src 'self' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https:; frame-ancestors *; form-action 'self'; object-src 'none'; base-uri 'self'";
+
+const OAUTH_AUTHORIZE_CSP =
+  "default-src 'self'; script-src 'self' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https:; frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'self'";
+
+const ALLOWED_WELL_KNOWN_RESOURCE_SUFFIXES = new Set(['', 'api/ai/mcp', 'api/ai/v1']);
+
+function safeDecodePathParam(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
 
 async function handlePublicFormPage(request, env, formId) {
   const url = new URL(request.url);
@@ -945,6 +1061,8 @@ async function handlePublicFormPage(request, env, formId) {
   const headers = new Headers(assetResp.headers);
   headers.delete('X-Frame-Options');
   headers.set('X-Robots-Tag', 'noindex, follow');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   headers.set('Content-Security-Policy', PUBLIC_FORM_CSP);
   headers.set('Cache-Control', 'no-cache, must-revalidate');
   headers.set('Content-Type', 'text/html; charset=utf-8');
@@ -982,7 +1100,7 @@ async function handlePublicFormPage(request, env, formId) {
           formId: data?.id || formId,
           title,
           description,
-          origin: url.origin,
+          origin: getPublicOrigin(url),
         });
         html = injectFormMetaIntoHtml(html, meta);
       }
@@ -1009,17 +1127,23 @@ export default {
 
     const uploadMatch = url.pathname.match(/^\/api\/public\/forms\/([^/]+)\/upload$/);
     if (uploadMatch && method === 'POST') {
-      return handleFileUpload(request, env, decodeURIComponent(uploadMatch[1]));
+      const decoded = safeDecodePathParam(uploadMatch[1]);
+      if (!decoded) return jsonResponse({ error: 'Invalid form ID.' }, 400);
+      return handleFileUpload(request, env, decoded);
     }
 
     const respondMatch = url.pathname.match(/^\/api\/public\/forms\/([^/]+)\/respond$/);
     if (respondMatch && method === 'POST') {
-      return handlePublicFormRespond(request, env, ctx, decodeURIComponent(respondMatch[1]));
+      const decoded = safeDecodePathParam(respondMatch[1]);
+      if (!decoded) return jsonResponse({ error: 'Invalid form ID.' }, 400);
+      return handlePublicFormRespond(request, env, ctx, decoded);
     }
 
     const ownerNotifyMatch = url.pathname.match(/^\/api\/forms\/([^/]+)\/owner-notification$/);
     if (ownerNotifyMatch && method === 'PUT') {
-      return handleOwnerNotificationConfig(request, env, decodeURIComponent(ownerNotifyMatch[1]));
+      const decoded = safeDecodePathParam(ownerNotifyMatch[1]);
+      if (!decoded) return jsonResponse({ error: 'Invalid form ID.' }, 400);
+      return handleOwnerNotificationConfig(request, env, decoded);
     }
 
     if (url.pathname === '/api/files' && method === 'GET') {
@@ -1045,7 +1169,10 @@ export default {
       }
       const suffix = url.pathname
         .slice('/.well-known/oauth-protected-resource'.length)
-        .replace(/^\/+/, '');
+        .replace(/^\/+|\/+$/g, '');
+      if (!ALLOWED_WELL_KNOWN_RESOURCE_SUFFIXES.has(suffix)) {
+        return jsonResponse({ error: 'Protected resource metadata not found.' }, 404);
+      }
       const resourcePath = suffix ? `/${suffix}` : '/api/ai/mcp';
       const publicOrigin = getPublicOrigin(url);
       return new Response(
@@ -1061,6 +1188,8 @@ export default {
             ...corsHeaders,
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'public, max-age=300',
+            'X-Content-Type-Options': 'nosniff',
+            'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
           },
         }
       );
@@ -1092,6 +1221,8 @@ export default {
             ...corsHeaders,
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'public, max-age=300',
+            'X-Content-Type-Options': 'nosniff',
+            'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
           },
         }
       );
@@ -1107,7 +1238,10 @@ export default {
     }
 
     // OAuth 2.1 interactive browser consent screen (React SPA)
-    if (url.pathname === '/oauth/authorize' && (method === 'GET' || method === 'HEAD')) {
+    if (
+      /^\/oauth\/authorize\/?$/i.test(url.pathname) &&
+      (method === 'GET' || method === 'HEAD')
+    ) {
       const indexRequest = new Request(new URL('/index.html', url.origin).toString(), {
         method: 'GET',
         headers: { Accept: 'text/html' },
@@ -1116,6 +1250,10 @@ export default {
       const headers = new Headers(assetResp.headers);
       headers.set('X-Robots-Tag', 'noindex, nofollow');
       headers.set('X-Frame-Options', 'DENY');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+      headers.set('Content-Security-Policy', OAUTH_AUTHORIZE_CSP);
       headers.set('Referrer-Policy', 'no-referrer');
       headers.set('Cache-Control', 'no-store');
       headers.set('Content-Type', 'text/html; charset=utf-8');
@@ -1134,7 +1272,9 @@ export default {
 
     const publicFormMatch = url.pathname.match(/^\/r\/([^/]+)\/?$/);
     if (publicFormMatch && (method === 'GET' || method === 'HEAD')) {
-      return handlePublicFormPage(request, env, decodeURIComponent(publicFormMatch[1]));
+      const decoded = safeDecodePathParam(publicFormMatch[1]);
+      if (!decoded) return jsonResponse({ error: 'Invalid form ID.' }, 400);
+      return handlePublicFormPage(request, env, decoded);
     }
 
     return env.ASSETS.fetch(request);

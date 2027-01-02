@@ -84,8 +84,10 @@ function renderFormattedInlineText(runs, fallbackText, allowNewline = false) {
   });
 }
 
+const SAFE_SIGNATURE_DATA_URI_RE = /^data:image\/(png|jpeg|webp);base64,/i;
+
 function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId, onChange, onBlur }) {
-  const isDrawnValue = typeof value === 'string' && value.startsWith('data:image/');
+  const isDrawnValue = typeof value === 'string' && SAFE_SIGNATURE_DATA_URI_RE.test(value);
   const [mode, setMode] = useState('draw');
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
@@ -95,7 +97,7 @@ function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId
   valueRef.current = value;
 
   useEffect(() => {
-    if (typeof value === 'string' && value && !value.startsWith('data:image/')) {
+    if (typeof value === 'string' && value && !SAFE_SIGNATURE_DATA_URI_RE.test(value)) {
       setMode('type');
     }
   }, []);
@@ -114,7 +116,7 @@ function SignaturePadInput({ id, value, placeholder, disabled, hasError, errorId
     canvas.height = Math.round(rect.height * dpr);
 
     const existing = valueRef.current;
-    if (typeof existing === 'string' && existing.startsWith('data:image/')) {
+    if (typeof existing === 'string' && SAFE_SIGNATURE_DATA_URI_RE.test(existing)) {
       const img = new Image();
       img.onload = () => {
         const ctx = canvas.getContext('2d');
@@ -456,12 +458,16 @@ export default function RespondentRuntime({
             answer: fUuid ? answers[fUuid] ?? null : null,
           };
         });
-        const encryptedEnvelope = await encryptSubmissionPayload(settings.e2eePublicKey, {
-          responses: structuredResponses,
-          calculatedFields: runtime.calculatedValues,
-          hiddenFields: runtime.hiddenNameMap,
-          encryptedAt: new Date().toISOString(),
-        });
+        const encryptedEnvelope = await encryptSubmissionPayload(
+          settings.e2eePublicKey,
+          {
+            responses: structuredResponses,
+            calculatedFields: runtime.calculatedValues,
+            hiddenFields: runtime.hiddenNameMap,
+            encryptedAt: new Date().toISOString(),
+          },
+          formId ? { formId } : {}
+        );
         payloadBody = {
           encryptedEnvelope,
           ...(runtime.hasCaptcha ? { _hp_website: honeypotVal } : {}),
@@ -472,7 +478,7 @@ export default function RespondentRuntime({
       if (result?.redirectUrl) {
         try {
           const parsedRedirect = new URL(result.redirectUrl);
-          if (parsedRedirect.protocol === 'https:' || parsedRedirect.protocol === 'http:') {
+          if (parsedRedirect.protocol === 'https:') {
             window.location.href = parsedRedirect.toString();
             return;
           }
@@ -483,14 +489,20 @@ export default function RespondentRuntime({
       const submissionId = result?.submissionId || 'recorded';
       const submittedAt = result?.submittedAt || new Date().toISOString();
       const isEncrypted = Boolean(result?.isEncrypted || settings?.e2eeEnabled);
+      const receiptToken = typeof result?.receiptToken === 'string' ? result.receiptToken : '';
+
+      // Privacy default (RISK-06): for E2EE forms, email receipts are strictly opt-in (autoEmailReceipt === true)
+      const shouldSendEmailReceipt = isEncrypted
+        ? settings?.autoEmailReceipt === true
+        : settings?.autoEmailReceipt !== false;
 
       let emailReceiptSentTo = '';
-      if (!isPreviewMode && formId && settings?.autoEmailReceipt !== false) {
+      if (!isPreviewMode && formId && receiptToken && shouldSendEmailReceipt) {
         const emailQ = resolvedQuestions.find((q) => {
           if (q.type !== 'INPUT_EMAIL') return false;
           const fUuid = q.fields?.[0]?.uuid;
           const raw = fUuid ? answers[fUuid] : '';
-          return typeof raw === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw.trim());
+          return typeof raw === 'string' && raw.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw.trim());
         });
         if (emailQ) {
           const recipient = answers[emailQ.fields[0].uuid].trim();
@@ -514,22 +526,18 @@ export default function RespondentRuntime({
               value: rawVal,
             };
           });
-          const trackUrl =
-            settings?.enableStatusTracker !== false && typeof window !== 'undefined'
-              ? `${window.location.origin}/track/${submissionId}`
-              : '';
           try {
             const mailResp = await fetch('/api/public/receipt-email', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 formId,
-                formTitle: title || 'Form Response',
                 to: recipient,
                 submissionId,
+                receiptToken,
                 submittedAt,
                 isEncrypted,
-                trackUrl,
+                enableStatusTracker: settings?.enableStatusTracker !== false,
                 items,
               }),
             });
@@ -723,7 +731,7 @@ export default function RespondentRuntime({
             key={b.uuid}
             src={media.src}
             title="Embedded content"
-            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+            sandbox="allow-scripts allow-presentation"
             referrerPolicy="no-referrer"
             style={{
               width: '100%',

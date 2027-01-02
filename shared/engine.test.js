@@ -25,6 +25,8 @@ import {
   PETITION_MAX_GOAL,
   normalizePetitionSettings,
   computePetitionProgress,
+  evaluateFieldValidity,
+  parseEmbedMedia,
 } from './engine.js';
 import { DEFAULT_FORM_SETTINGS, createStarterShowcaseTemplate } from './templates.js';
 
@@ -575,6 +577,102 @@ test('Live petition counter: defaults, normalization, infinity mode, and target 
   assert.equal(over.goalReached, true);
   assert.equal(over.overGoalBy, 25);
 });
+
+test('VO-09: E2EE_V3 binds formId and recipient key thumbprint in HKDF & AES-GCM AAD', async () => {
+  const { generateFormKeypair, encryptSubmissionPayload, decryptSubmissionPayload } = await import(
+    '../src/utils/e2ee.js'
+  );
+  const { publicKey, secretKey } = await generateFormKeypair();
+  const payload = { responses: [{ questionId: 'q1', answer: 'Form-bound secret' }] };
+  const envelope = await encryptSubmissionPayload(publicKey, payload, { formId: 'form_alpha' });
+
+  assert.equal(envelope.version, 'E2EE_V3');
+  assert.equal(envelope.formId, 'form_alpha');
+  assert.ok(envelope.keyThumbprint && envelope.keyThumbprint.length >= 16);
+
+  const decrypted = await decryptSubmissionPayload(secretKey, envelope, { expectedFormId: 'form_alpha' });
+  assert.deepEqual(decrypted, payload);
+
+  // Reject cross-form replay when expectedFormId mismatches
+  await assert.rejects(
+    () => decryptSubmissionPayload(secretKey, envelope, { expectedFormId: 'form_beta' }),
+    /./
+  );
+
+  // Reject tampered formId inside envelope
+  await assert.rejects(
+    () => decryptSubmissionPayload(secretKey, { ...envelope, formId: 'form_beta' }, { expectedFormId: 'form_beta' }),
+    /./
+  );
+});
+
+test('VO-10: injectFormMetaIntoHtml does not expand $ replacement tokens in titles or descriptions', () => {
+  const html = '<!doctype html><html><head><title>Default</title></head><body>OK</body></html>';
+  const meta = buildFormShareMeta({
+    formId: 'meta123',
+    title: "Promo $' $` $& $1 Deal",
+    description: "Save $$ and $' today",
+    origin: 'https://isiform.dev',
+  });
+  const injected = injectFormMetaIntoHtml(html, meta);
+  assert.equal(injected.includes('</body></html>OK'), false);
+  assert.ok(injected.includes('Promo $&#39; $` $&amp; $1 Deal'));
+  assert.ok(injected.includes('</head><body>OK</body></html>'));
+});
+
+test('VO-11: evaluateFieldValidity enforces ReDoS length caps and structured widget bounds', () => {
+  const emailUnit = { widgetType: 'INPUT_EMAIL', isRequired: true, blocks: [{ payload: {} }] };
+  const hugeBadEmail = `${'a'.repeat(300)}@example.com`;
+  assert.equal(evaluateFieldValidity(emailUnit, hugeBadEmail).valid, false);
+  assert.equal(evaluateFieldValidity(emailUnit, 'alice@example.com').valid, true);
+
+  const scaleUnit = { widgetType: 'LINEAR_SCALE', isRequired: true, blocks: [{ payload: { min: 1, max: 5 } }] };
+  assert.equal(evaluateFieldValidity(scaleUnit, 6).valid, false);
+  assert.equal(evaluateFieldValidity(scaleUnit, 3).valid, true);
+
+  const ratingUnit = { widgetType: 'RATING', isRequired: true, blocks: [{ payload: { maxStars: 5 } }] };
+  assert.equal(evaluateFieldValidity(ratingUnit, 0).valid, false);
+  assert.equal(evaluateFieldValidity(ratingUnit, 5).valid, true);
+
+  const choiceUnit = {
+    widgetType: 'MULTIPLE_CHOICE_OPTION',
+    isRequired: true,
+    blocks: [
+      { type: 'MULTIPLE_CHOICE_OPTION', payload: { text: 'Option A' } },
+      { type: 'MULTIPLE_CHOICE_OPTION', payload: { text: 'Option B' } },
+    ],
+  };
+  assert.equal(evaluateFieldValidity(choiceUnit, 'Injected C').valid, false);
+  assert.equal(evaluateFieldValidity(choiceUnit, 'Option A').valid, true);
+
+  const fileUnit = { widgetType: 'FILE_UPLOAD', isRequired: true, blocks: [{ payload: {} }] };
+  assert.equal(evaluateFieldValidity(fileUnit, { key: '../etc/passwd' }).valid, false);
+  assert.equal(
+    evaluateFieldValidity(fileUnit, {
+      key: 'uploads/form1/11111111-1111-4111-8111-111111111111/file.pdf',
+      name: 'file.pdf',
+      size: 1024,
+    }).valid,
+    true
+  );
+});
+
+test('VO-12: parseEmbedMedia blocks self-framing, internal hosts, non-HTTPS embeds, and non-allowlisted video iframes', () => {
+  assert.equal(parseEmbedMedia('https://isiform.dev/oauth/authorize', 'EMBED'), null);
+  assert.equal(parseEmbedMedia('https://localhost:3000/secret', 'EMBED'), null);
+  assert.equal(parseEmbedMedia('http://example.com/widget', 'EMBED'), null);
+  assert.equal(parseEmbedMedia('//evil.example/img.png', 'IMAGE'), null);
+  assert.equal(parseEmbedMedia('https://evil.example/not-a-video', 'EMBED_VIDEO'), null);
+
+  const yt = parseEmbedMedia('https://youtu.be/dQw4w9WgXcQ', 'EMBED_VIDEO');
+  assert.equal(yt?.kind, 'iframe');
+  assert.equal(yt?.src, 'https://www.youtube.com/embed/dQw4w9WgXcQ');
+
+  const safeEmbed = parseEmbedMedia('https://example.org/chart', 'EMBED');
+  assert.equal(safeEmbed?.kind, 'iframe');
+  assert.equal(safeEmbed?.src, 'https://example.org/chart');
+});
+
 
 
 
