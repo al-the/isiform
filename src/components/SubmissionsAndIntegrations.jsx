@@ -86,6 +86,7 @@ export function SubmissionsPanel({
   onToggleBrowserNotifications,
 }) {
   const [selectedSub, setSelectedSub] = useState(null);
+  const [deletingSubId, setDeletingSubId] = useState('');
   const [secretKeyInput, setSecretKeyInput] = useState('');
   const [decryptedBySubId, setDecryptedBySubId] = useState({});
   const [decryptError, setDecryptError] = useState('');
@@ -95,7 +96,24 @@ export function SubmissionsPanel({
     setSecretKeyInput('');
     setDecryptedBySubId({});
     setDecryptError('');
+    setSelectedSub(null);
   }, [form?.id]);
+
+  useEffect(() => {
+    if (selectedSub && !submissions.some((s) => s.id === selectedSub.id)) {
+      setSelectedSub(null);
+    }
+  }, [submissions, selectedSub]);
+
+  const handleDeleteClick = async (subId) => {
+    if (!onDeleteSubmission || deletingSubId === subId) return;
+    setDeletingSubId(subId);
+    try {
+      await onDeleteSubmission(subId);
+    } finally {
+      setDeletingSubId((prev) => (prev === subId ? '' : prev));
+    }
+  };
 
   const hasEncryptedRows = submissions.some((s) =>
     isEncryptedEnvelope(parseSafe(s.responsesJson, null))
@@ -618,7 +636,8 @@ export function SubmissionsPanel({
                             type="button"
                             className="icon-btn"
                             title="Delete response"
-                            onClick={() => onDeleteSubmission(sub.id)}
+                            disabled={deletingSubId === sub.id}
+                            onClick={() => handleDeleteClick(sub.id)}
                           >
                             <Trash2 size={13} />
                           </button>
