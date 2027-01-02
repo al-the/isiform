@@ -21,6 +21,8 @@ import {
   buildAndVerifySubmission,
   createShortId,
   normalizePetitionSettings,
+  computeSubmissionCountAfterDelete,
+  resolveEffectiveSubmissionCount,
 } from './shared/engine.js';
 import {
   AI_PLUGIN_VERSION,
@@ -1126,6 +1128,117 @@ app.patch('/api/submissions/:submissionId/status', requireAuth, async (req, res)
   }
 });
 
+async function countFormSubmissions(formId) {
+  if (!formId) return null;
+  try {
+    const aggSnap = await adminDb
+      .collection('submissions')
+      .where('formId', '==', formId)
+      .count()
+      .get();
+    const rawCount = Number(aggSnap.data()?.count);
+    return Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : null;
+  } catch (err) {
+    console.error('Submission count aggregation error:', err);
+    return null;
+  }
+}
+
+app.delete('/api/submissions/:submissionId', requireAuth, async (req, res) => {
+  try {
+    const { submissionId } = req.params;
+    if (!/^[a-zA-Z0-9_-]{4,64}$/.test(String(submissionId || ''))) {
+      return res.status(400).json({ error: 'Invalid submission ID.' });
+    }
+
+    const subRef = adminDb.collection('submissions').doc(submissionId);
+    const preSubSnap = await subRef.get();
+    if (!preSubSnap.exists) {
+      return res.status(404).json({ error: 'Submission not found.' });
+    }
+    const preSub = preSubSnap.data();
+    if (preSub.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Forbidden: you do not own this submission.' });
+    }
+
+    const preFormId = String(preSub.formId || '').trim();
+    let preTxStoredCount = null;
+    let actualCountBeforeDelete = null;
+    if (preFormId) {
+      const preFormSnap = await adminDb.collection('forms').doc(preFormId).get();
+      if (preFormSnap.exists) {
+        preTxStoredCount = preFormSnap.data()?.submissionCount ?? 0;
+        // Read actual count AFTER preFormSnap so concurrent submissions cannot cause undercounting
+        actualCountBeforeDelete = await countFormSubmissions(preFormId);
+      }
+    }
+
+    const result = await adminDb.runTransaction(async (tx) => {
+      const subSnap = await tx.get(subRef);
+      if (!subSnap.exists) {
+        const err = new Error('Submission not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const sub = subSnap.data();
+      if (sub.ownerId !== req.user.uid) {
+        const err = new Error('Forbidden: you do not own this submission.');
+        err.statusCode = 403;
+        throw err;
+      }
+
+      const formId = String(sub.formId || '').trim();
+      const uniqueKeyHash = String(sub.uniqueKeyHash || '').trim();
+      const formRef = formId ? adminDb.collection('forms').doc(formId) : null;
+      const lockRef =
+        formId && uniqueKeyHash
+          ? adminDb.collection('_unique_keys').doc(`${formId}_${uniqueKeyHash}`)
+          : null;
+
+      const [formSnap, lockSnap] = await Promise.all([
+        formRef ? tx.get(formRef) : Promise.resolve(null),
+        lockRef ? tx.get(lockRef) : Promise.resolve(null),
+      ]);
+
+      tx.delete(subRef);
+
+      if (lockRef && lockSnap?.exists && lockSnap.data()?.submissionId === submissionId) {
+        tx.delete(lockRef);
+      }
+
+      let nextSubmissionCount = null;
+      if (formRef && formSnap?.exists) {
+        nextSubmissionCount = computeSubmissionCountAfterDelete({
+          storedCount: formSnap.data()?.submissionCount,
+          preTxStoredCount: formId === preFormId ? preTxStoredCount : null,
+          actualCountBeforeDelete: formId === preFormId ? actualCountBeforeDelete : null,
+        });
+        tx.update(formRef, { submissionCount: nextSubmissionCount });
+      }
+
+      return { formId, submissionCount: nextSubmissionCount };
+    });
+
+    if (result.formId) {
+      petitionStatusCache.delete(result.formId);
+    }
+
+    return res.json({
+      id: submissionId,
+      formId: result.formId,
+      ...(typeof result.submissionCount === 'number'
+        ? { submissionCount: result.submissionCount }
+        : {}),
+    });
+  } catch (err) {
+    if (err?.statusCode === 403 || err?.statusCode === 404) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    console.error('Submission delete error:', err);
+    return res.status(500).json({ error: 'Failed to delete submission.' });
+  }
+});
+
 // Public route: Non-PII Submission Receipt & Status Tracker (/track/:submissionId)
 app.get('/api/public/track/:submissionId', trackRateLimit, async (req, res) => {
   setOAuthNoStoreHeaders(res);
@@ -1272,6 +1385,10 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
     const blocks = safeJsonParse(form.publishedBlocksJson, []);
     const questions = safeJsonParse(form.questionsJson, []);
     const petition = normalizePetitionSettings(settings);
+    const effectiveSubmissionCount = resolveEffectiveSubmissionCount({
+      storedCount: form.submissionCount,
+      actualCount: petition.enabled ? await countFormSubmissions(formId) : null,
+    });
 
     let closedReason = null;
     if (form.isClosed) {
@@ -1280,7 +1397,7 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
       closedReason = settings.closeMessage || 'The closing date for this form has passed.';
     } else if (
       Number(settings.submissionLimit) > 0 &&
-      Number(form.submissionCount || 0) >= Number(settings.submissionLimit)
+      effectiveSubmissionCount >= Number(settings.submissionLimit)
     ) {
       closedReason = settings.closeMessage || 'This form has reached its maximum response limit.';
     }
@@ -1291,7 +1408,7 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
       description: extractFormDescription(blocks),
       isClosed: Boolean(closedReason),
       closedMessage: closedReason,
-      ...(petition.enabled ? { submissionCount: Number(form.submissionCount || 0) } : {}),
+      ...(petition.enabled ? { submissionCount: effectiveSubmissionCount } : {}),
       blocks,
       questions,
       settings: {
@@ -1345,6 +1462,11 @@ app.get('/api/public/forms/:formId/petition', petitionPollRateLimit, async (req,
       return res.status(404).json({ error: 'Live petition counter is not enabled for this form.' });
     }
 
+    const effectiveSubmissionCount = resolveEffectiveSubmissionCount({
+      storedCount: form.submissionCount,
+      actualCount: await countFormSubmissions(formId),
+    });
+
     let closedReason = null;
     if (form.isClosed) {
       closedReason = settings.closeMessage || 'This form is currently suspended and not accepting responses.';
@@ -1352,14 +1474,14 @@ app.get('/api/public/forms/:formId/petition', petitionPollRateLimit, async (req,
       closedReason = settings.closeMessage || 'The closing date for this form has passed.';
     } else if (
       Number(settings.submissionLimit) > 0 &&
-      Number(form.submissionCount || 0) >= Number(settings.submissionLimit)
+      effectiveSubmissionCount >= Number(settings.submissionLimit)
     ) {
       closedReason = settings.closeMessage || 'This form has reached its maximum response limit.';
     }
 
     const payload = {
       formId: form.id,
-      submissionCount: Number(form.submissionCount || 0),
+      submissionCount: effectiveSubmissionCount,
       petitionGoal: petition.goal,
       petitionLabel: petition.label,
       isClosed: Boolean(closedReason),
@@ -1616,13 +1738,20 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
           ? await createReceiptToken(formId, submissionId).catch(() => '')
           : '';
 
+      const reportedSubmissionCount = settings.petitionModeEnabled
+        ? resolveEffectiveSubmissionCount({
+            storedCount: nextSubmissionCount,
+            actualCount: await countFormSubmissions(formId),
+          })
+        : nextSubmissionCount;
+
       return res.status(201).json({
         submissionId,
         submittedAt,
         isEncrypted: true,
         redirectUrl: safeRedirect,
         ...(receiptToken ? { receiptToken } : {}),
-        ...(settings.petitionModeEnabled ? { submissionCount: nextSubmissionCount } : {}),
+        ...(settings.petitionModeEnabled ? { submissionCount: reportedSubmissionCount } : {}),
       });
     }
 
@@ -1748,13 +1877,20 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
       isEncrypted: false,
     });
 
+    const reportedSubmissionCount = settings.petitionModeEnabled
+      ? resolveEffectiveSubmissionCount({
+          storedCount: nextSubmissionCount,
+          actualCount: await countFormSubmissions(formId),
+        })
+      : nextSubmissionCount;
+
     return res.status(201).json({
       submissionId,
       submittedAt,
       calculatedFields: verified.calculatedFields,
       redirectUrl: safeRedirect,
       ...(receiptToken ? { receiptToken } : {}),
-      ...(settings.petitionModeEnabled ? { submissionCount: nextSubmissionCount } : {}),
+      ...(settings.petitionModeEnabled ? { submissionCount: reportedSubmissionCount } : {}),
     });
   } catch (err) {
     if (err?.statusCode === 403 || err?.statusCode === 404 || err?.statusCode === 409) {

@@ -2301,3 +2301,43 @@ export function computePetitionProgress(rawCount = 0, rawSettings = {}) {
   };
 }
 
+export function resolveEffectiveSubmissionCount({ storedCount = 0, actualCount = null } = {}) {
+  if (actualCount !== null && actualCount !== undefined && actualCount !== '') {
+    const parsedActual = Number(actualCount);
+    if (Number.isFinite(parsedActual) && parsedActual >= 0) {
+      return Math.floor(parsedActual);
+    }
+  }
+  const parsedStored = Number(storedCount);
+  return Number.isFinite(parsedStored) && parsedStored > 0 ? Math.floor(parsedStored) : 0;
+}
+
+export function computeSubmissionCountAfterDelete({
+  storedCount = 0,
+  preTxStoredCount = null,
+  actualCountBeforeDelete = null,
+} = {}) {
+  const current = resolveEffectiveSubmissionCount({ storedCount });
+  const hasActual =
+    actualCountBeforeDelete !== null &&
+    actualCountBeforeDelete !== undefined &&
+    actualCountBeforeDelete !== '' &&
+    Number.isFinite(Number(actualCountBeforeDelete)) &&
+    Number(actualCountBeforeDelete) >= 0;
+  const hasPreTx =
+    preTxStoredCount !== null &&
+    preTxStoredCount !== undefined &&
+    preTxStoredCount !== '' &&
+    Number.isFinite(Number(preTxStoredCount));
+
+  if (hasActual && hasPreTx) {
+    const preStored = resolveEffectiveSubmissionCount({ storedCount: preTxStoredCount });
+    const actualBefore = Math.floor(Number(actualCountBeforeDelete));
+    if (preStored === current && actualBefore <= current) {
+      return Math.max(0, actualBefore - 1);
+    }
+  }
+  return Math.max(0, current - 1);
+}
+
+

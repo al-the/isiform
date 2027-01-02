@@ -25,6 +25,8 @@ import {
   PETITION_MAX_GOAL,
   normalizePetitionSettings,
   computePetitionProgress,
+  resolveEffectiveSubmissionCount,
+  computeSubmissionCountAfterDelete,
   evaluateFieldValidity,
   parseEmbedMedia,
 } from './engine.js';
@@ -672,6 +674,55 @@ test('VO-12: parseEmbedMedia blocks self-framing, internal hosts, non-HTTPS embe
   assert.equal(safeEmbed?.kind, 'iframe');
   assert.equal(safeEmbed?.src, 'https://example.org/chart');
 });
+
+test('Live petition count reconciliation: reflects deleted responses and heals prior drift safely', () => {
+  // Live count takes precedence when available (including 0 after all responses deleted)
+  assert.equal(resolveEffectiveSubmissionCount({ storedCount: 5, actualCount: 3 }), 3);
+  assert.equal(resolveEffectiveSubmissionCount({ storedCount: 5, actualCount: 0 }), 0);
+  // Falls back cleanly to stored count when live aggregation is unavailable or invalid
+  assert.equal(resolveEffectiveSubmissionCount({ storedCount: 7, actualCount: null }), 7);
+  assert.equal(resolveEffectiveSubmissionCount({ storedCount: 7, actualCount: undefined }), 7);
+  assert.equal(resolveEffectiveSubmissionCount({ storedCount: -4, actualCount: null }), 0);
+
+  // Normal delete decrements by 1 and clamps at 0
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 5, preTxStoredCount: 5, actualCountBeforeDelete: 5 }),
+    4
+  );
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 1, preTxStoredCount: 1, actualCountBeforeDelete: 1 }),
+    0
+  );
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 0, preTxStoredCount: 0, actualCountBeforeDelete: 0 }),
+    0
+  );
+
+  // Historical drift (previously deleted responses left storedCount > actualCount) heals cleanly on delete
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 10, preTxStoredCount: 10, actualCountBeforeDelete: 7 }),
+    6
+  );
+
+  // Concurrent new submission before transaction commits: preTxStoredCount !== storedCount -> only decrement by 1
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 6, preTxStoredCount: 5, actualCountBeforeDelete: 6 }),
+    5
+  );
+
+  // Concurrent new submission created doc before form counter increment: actualCount > storedCount -> only decrement by 1
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 5, preTxStoredCount: 5, actualCountBeforeDelete: 6 }),
+    4
+  );
+
+  // Fallback when aggregation count is unavailable
+  assert.equal(
+    computeSubmissionCountAfterDelete({ storedCount: 4, preTxStoredCount: 4, actualCountBeforeDelete: null }),
+    3
+  );
+});
+
 
 
 

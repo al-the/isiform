@@ -601,6 +601,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
   const [localWorkspaces, setLocalWorkspaces] = useState(() => loadLocalWorkspaces());
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => loadSavedActiveWorkspaceId());
   const [cloudSubmissions, setCloudSubmissions] = useState([]);
+  const [submissionsHydrated, setSubmissionsHydrated] = useState(false);
   const [cloudWebhooks, setCloudWebhooks] = useState([]);
 
   const [workingForm, setWorkingForm] = useState(() => makeUnsavedWorkingForm());
@@ -773,6 +774,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       unsubAuth = onAuthStateChanged(activeAuth, (currentUser) => {
         cleanup();
         submissionsHydratedRef.current = false;
+        setSubmissionsHydrated(false);
         seenSubmissionIdsRef.current.clear();
         syncedOwnerEmailFormsRef.current.clear();
         setUser(currentUser);
@@ -822,6 +824,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             if (!submissionsHydratedRef.current) {
               snap.docs.forEach((d) => seenSubmissionIdsRef.current.add(d.id));
               submissionsHydratedRef.current = true;
+              setSubmissionsHydrated(true);
               return;
             }
 
@@ -1701,11 +1704,30 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
   };
 
   const handleDeleteSubmission = async (subId) => {
+    const signedInUser = await ensureSignedInUser();
+    if (!signedInUser) return;
     try {
-      await deleteDoc(doc(db, 'submissions', subId));
+      const token = await signedInUser.getIdToken();
+      const resp = await fetch(`/api/submissions/${encodeURIComponent(subId)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        showToast(data?.error || 'Unable to delete response.');
+        return;
+      }
+      if (typeof data?.submissionCount === 'number' && Number.isFinite(data.submissionCount)) {
+        const nextCount = Math.max(0, Math.floor(data.submissionCount));
+        setWorkingForm((prev) =>
+          prev.id === data.formId ? { ...prev, submissionCount: nextCount } : prev
+        );
+      }
       showToast('Response deleted');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `submissions/${subId}`);
+      showToast(err?.message || 'Unable to delete response.');
     }
   };
 
@@ -1724,10 +1746,13 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     [cloudForms, workingForm.id]
   );
   const isPersistedInList = Boolean(activeCloudForm);
-  const activeSubmissionCount = Math.max(
-    Number(activeCloudForm?.submissionCount ?? workingForm.submissionCount ?? 0) || 0,
-    formSubmissions.length
-  );
+  const activeSubmissionCount =
+    submissionsHydrated && isPersistedInList
+      ? formSubmissions.length
+      : Math.max(
+          0,
+          Number(activeCloudForm?.submissionCount ?? workingForm.submissionCount ?? 0) || 0
+        );
 
   const isPublishedSuspended = workingForm.status === 'PUBLISHED' && Boolean(workingForm.isClosed);
   const isPublishedSynced =
