@@ -18,6 +18,7 @@ import {
   reconcileQuestions,
   buildAndVerifySubmission,
   createShortId,
+  normalizePetitionSettings,
 } from './shared/engine.js';
 import {
   AI_PLUGIN_VERSION,
@@ -230,12 +231,29 @@ function createRateLimiter({ windowMs, max, keyFn }) {
 const respondRateLimit = createRateLimiter({ windowMs: 60_000, max: 20 });
 const trackRateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
 const publicFormRateLimit = createRateLimiter({ windowMs: 60_000, max: 120 });
+const petitionPollRateLimit = createRateLimiter({ windowMs: 60_000, max: 120 });
 const statsRateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
 const webhookTestRateLimit = createRateLimiter({
   windowMs: 60_000,
   max: 10,
   keyFn: (req) => req.user?.uid || getClientIp(req),
 });
+
+// Short-TTL in-memory cache for live petition polling so burst traffic does not hammer Firestore
+const PETITION_CACHE_TTL_MS = 3_000;
+const PETITION_CACHE_MAX_ENTRIES = 500;
+const petitionStatusCache = new Map();
+
+function setPetitionStatusCache(formId, payload) {
+  if (petitionStatusCache.size >= PETITION_CACHE_MAX_ENTRIES) {
+    const oldestKey = petitionStatusCache.keys().next().value;
+    if (oldestKey) petitionStatusCache.delete(oldestKey);
+  }
+  petitionStatusCache.set(formId, {
+    payload,
+    expiresAt: Date.now() + PETITION_CACHE_TTL_MS,
+  });
+}
 
 // Strict URL validator for completion redirects (blocks javascript:, data:, etc.)
 function sanitizeRedirectUrl(rawUrl) {
@@ -705,6 +723,7 @@ app.post('/api/forms/:formId/publish', requireAuth, async (req, res) => {
       publishedAt: formData.publishedAt || now,
       updatedAt: now,
     });
+    petitionStatusCache.delete(formId);
 
     await STATS_DOC_REF.set(
       {
@@ -1087,6 +1106,7 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
     const settings = safeJsonParse(form.settingsJson, {});
     const blocks = safeJsonParse(form.publishedBlocksJson, []);
     const questions = safeJsonParse(form.questionsJson, []);
+    const petition = normalizePetitionSettings(settings);
 
     let closedReason = null;
     if (form.isClosed) {
@@ -1106,6 +1126,7 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
       description: extractFormDescription(blocks),
       isClosed: Boolean(closedReason),
       closedMessage: closedReason,
+      ...(petition.enabled ? { submissionCount: Number(form.submissionCount || 0) } : {}),
       blocks,
       questions,
       settings: {
@@ -1120,6 +1141,9 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
         notifyOwnerByEmail: Boolean(settings.notifyOwnerByEmail),
         enableStatusTracker: settings.enableStatusTracker !== false,
         allowPrefillLock: settings.allowPrefillLock !== false,
+        petitionModeEnabled: petition.enabled,
+        petitionGoal: petition.goal,
+        petitionLabel: petition.label,
       },
       publishedAt: form.publishedAt,
     });
@@ -1129,12 +1153,75 @@ app.get('/api/public/forms/:formId', publicFormRateLimit, async (req, res) => {
   }
 });
 
+// Public Respondent route: lightweight live petition counter snapshot (only when petition mode is enabled)
+app.get('/api/public/forms/:formId/petition', petitionPollRateLimit, async (req, res) => {
+  try {
+    const { formId } = req.params;
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(formId)) {
+      return res.status(400).json({ error: 'Invalid form ID.' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+
+    const cached = petitionStatusCache.get(formId);
+    if (cached && Date.now() < cached.expiresAt) {
+      return res.json(cached.payload);
+    }
+
+    const snap = await adminDb.collection('forms').doc(formId).get();
+    if (!snap.exists) return res.status(404).json({ error: 'Form not found.' });
+    const form = snap.data();
+    if (form.status !== 'PUBLISHED') {
+      return res.status(404).json({ error: 'This form has not been published yet.' });
+    }
+
+    const settings = safeJsonParse(form.settingsJson, {});
+    const petition = normalizePetitionSettings(settings);
+    if (!petition.enabled) {
+      return res.status(404).json({ error: 'Live petition counter is not enabled for this form.' });
+    }
+
+    let closedReason = null;
+    if (form.isClosed) {
+      closedReason = settings.closeMessage || 'This form is currently suspended and not accepting responses.';
+    } else if (settings.closeDate && new Date(settings.closeDate).getTime() < Date.now()) {
+      closedReason = settings.closeMessage || 'The closing date for this form has passed.';
+    } else if (
+      Number(settings.submissionLimit) > 0 &&
+      Number(form.submissionCount || 0) >= Number(settings.submissionLimit)
+    ) {
+      closedReason = settings.closeMessage || 'This form has reached its maximum response limit.';
+    }
+
+    const payload = {
+      formId: form.id,
+      submissionCount: Number(form.submissionCount || 0),
+      petitionGoal: petition.goal,
+      petitionLabel: petition.label,
+      isClosed: Boolean(closedReason),
+      closedMessage: closedReason,
+    };
+    setPetitionStatusCache(formId, payload);
+    return res.json(payload);
+  } catch (err) {
+    console.error('Public petition counter fetch error:', err);
+    return res.status(500).json({ error: 'Failed to load petition counter.' });
+  }
+});
+
 // Helper: commit submission + increment counter atomically when submissionLimit > 0
-async function persistSubmissionWithLimitCheck(formRef, submissionId, submissionDoc, submissionLimit, closeMessage) {
+async function persistSubmissionWithLimitCheck(
+  formRef,
+  submissionId,
+  submissionDoc,
+  submissionLimit,
+  closeMessage,
+  initialCount = 0
+) {
   const limit = Number(submissionLimit) || 0;
   const subRef = adminDb.collection('submissions').doc(submissionId);
+  let nextCount = Math.max(1, Number(initialCount || 0) + 1);
   if (limit > 0) {
-    await adminDb.runTransaction(async (tx) => {
+    nextCount = await adminDb.runTransaction(async (tx) => {
       const freshSnap = await tx.get(formRef);
       if (!freshSnap.exists) {
         const err = new Error('Form not found.');
@@ -1149,11 +1236,14 @@ async function persistSubmissionWithLimitCheck(formRef, submissionId, submission
       }
       tx.set(subRef, submissionDoc);
       tx.update(formRef, { submissionCount: FieldValue.increment(1) });
+      return Number(fresh.submissionCount || 0) + 1;
     });
   } else {
     await subRef.set(submissionDoc);
     await formRef.update({ submissionCount: FieldValue.increment(1) });
   }
+  petitionStatusCache.delete(formRef.id);
+  return nextCount;
 }
 
 // Public Respondent route: supports both standard server-validated submissions and E2EE ciphertext submissions
@@ -1237,12 +1327,13 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
         submittedAt,
       };
 
-      await persistSubmissionWithLimitCheck(
+      const nextSubmissionCount = await persistSubmissionWithLimitCheck(
         formRef,
         submissionId,
         submissionDoc,
         settings.submissionLimit,
-        settings.closeMessage
+        settings.closeMessage,
+        form.submissionCount
       );
       STATS_DOC_REF.set(
         { totalSubmissionsEver: FieldValue.increment(1), updatedAt: submittedAt },
@@ -1277,6 +1368,7 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
         submittedAt,
         isEncrypted: true,
         redirectUrl: safeRedirect,
+        ...(settings.petitionModeEnabled ? { submissionCount: nextSubmissionCount } : {}),
       });
     }
 
@@ -1351,12 +1443,13 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
       submittedAt,
     };
 
-    await persistSubmissionWithLimitCheck(
+    const nextSubmissionCount = await persistSubmissionWithLimitCheck(
       formRef,
       submissionId,
       submissionDoc,
       settings.submissionLimit,
-      settings.closeMessage
+      settings.closeMessage,
+      form.submissionCount
     );
     STATS_DOC_REF.set(
       { totalSubmissionsEver: FieldValue.increment(1), updatedAt: submittedAt },
@@ -1399,6 +1492,7 @@ app.post('/api/public/forms/:formId/respond', respondRateLimit, async (req, res)
       submittedAt,
       calculatedFields: verified.calculatedFields,
       redirectUrl: safeRedirect,
+      ...(settings.petitionModeEnabled ? { submissionCount: nextSubmissionCount } : {}),
     });
   } catch (err) {
     if (err?.statusCode === 403 || err?.statusCode === 404) {

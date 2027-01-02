@@ -34,6 +34,7 @@ import {
   encryptFileBuffer,
   isEncryptedFileAttachment,
 } from '../utils/e2ee.js';
+import PetitionCounterBar from './PetitionCounterBar.jsx';
 
 function renderTextWithBreaks(text, allowNewline, keyPrefix) {
   if (!allowNewline || !text.includes('\n')) return text;
@@ -269,6 +270,7 @@ export default function RespondentRuntime({
   blocks,
   questions = [],
   settings = {},
+  submissionCount = 0,
   isPreviewMode = false,
   isTransparentEmbed = false,
   initialQueryParams = {},
@@ -286,6 +288,17 @@ export default function RespondentRuntime({
   const [submitting, setSubmitting] = useState(false);
   const [submitServerError, setSubmitServerError] = useState('');
   const [showPreviewEscapeHatch, setShowPreviewEscapeHatch] = useState(false);
+  const [previewBonusCount, setPreviewBonusCount] = useState(0);
+
+  useEffect(() => {
+    setPreviewBonusCount(0);
+  }, [formId]);
+
+  const displayedSubmissionCount = Math.max(
+    0,
+    (Number.isFinite(Number(submissionCount)) ? Math.floor(Number(submissionCount)) : 0) +
+      (isPreviewMode ? previewBonusCount : 0)
+  );
 
   const [simulatedQueryStr, setSimulatedQueryStr] = useState(() => {
     const entries = Object.entries(initialQueryParams);
@@ -412,6 +425,9 @@ export default function RespondentRuntime({
     }
 
     if (isPreviewMode || !onSubmitLiveResponse) {
+      if (isPreviewMode && settings?.petitionModeEnabled) {
+        setPreviewBonusCount((prev) => prev + 1);
+      }
       setCompletedState({
         thankYouIndex: step.thankYouIndex ?? 0,
         submissionId: 'sub_preview_demo',
@@ -560,6 +576,7 @@ export default function RespondentRuntime({
     setCompletedState(null);
     setShowPreviewEscapeHatch(false);
     setSubmitServerError('');
+    setPreviewBonusCount(0);
   };
 
   const downloadReceipt = () => {
@@ -1470,6 +1487,14 @@ export default function RespondentRuntime({
         style={accentStyle}
       >
         <div className="doc-page">
+          {settings?.petitionModeEnabled && (
+            <PetitionCounterBar
+              count={displayedSubmissionCount}
+              settings={settings}
+              isPreviewMode={isPreviewMode}
+            />
+          )}
+
           {tyPage && tyPage.rows.length > 0 ? (
             <div className="runtime-rows">
               {tyPage.rows.map((row) => (
@@ -1623,11 +1648,29 @@ export default function RespondentRuntime({
                     {runtime.calculatedNames[cfUuid]}={String(cfVal)}
                   </span>
                 ))}
+                {isPreviewMode && settings?.petitionModeEnabled && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-xs"
+                    title="Simulate a live signature in preview"
+                    onClick={() => setPreviewBonusCount((prev) => prev + 1)}
+                  >
+                    <Plus size={12} /> +1 sign
+                  </button>
+                )}
                 <button type="button" className="btn btn-ghost btn-xs" onClick={resetPreview}>
                   <RotateCcw size={13} /> Reset
                 </button>
               </div>
             </div>
+          )}
+
+          {settings?.petitionModeEnabled && (
+            <PetitionCounterBar
+              count={displayedSubmissionCount}
+              settings={settings}
+              isPreviewMode={isPreviewMode}
+            />
           )}
 
           <form

@@ -22,8 +22,11 @@ import {
   normalizeBlockStream,
   isAlignableBlock,
   normalizeBlockAlign,
+  PETITION_MAX_GOAL,
+  normalizePetitionSettings,
+  computePetitionProgress,
 } from './engine.js';
-import { createStarterShowcaseTemplate } from './templates.js';
+import { DEFAULT_FORM_SETTINGS, createStarterShowcaseTemplate } from './templates.js';
 
 test('VO-01: Core 39 block types + extended structured blocks and duplicate UUID rejection', () => {
   assert.equal(CORE_BLOCK_TYPES.length, 39);
@@ -488,6 +491,91 @@ test('Block alignment: helpers, normalization, duplication, and runtime preserva
   const tyUnits = runtime.thankYouPages[0].units;
   assert.equal(tyUnits.find((u) => u.widgetType === 'HEADING_2')?.blocks[0]?.payload?.align, 'center');
 });
+
+test('Live petition counter: defaults, normalization, infinity mode, and target progress math', () => {
+  assert.equal(DEFAULT_FORM_SETTINGS.petitionModeEnabled, false);
+  assert.equal(DEFAULT_FORM_SETTINGS.petitionGoal, 0);
+  assert.equal(DEFAULT_FORM_SETTINGS.petitionLabel, 'signatures');
+
+  const defaultCfg = normalizePetitionSettings(DEFAULT_FORM_SETTINGS);
+  assert.deepEqual(defaultCfg, {
+    enabled: false,
+    goal: 0,
+    isInfinity: true,
+    label: 'signatures',
+  });
+
+  // Invalid / negative / oversized inputs sanitize cleanly
+  const clampedCfg = normalizePetitionSettings({
+    petitionModeEnabled: true,
+    petitionGoal: PETITION_MAX_GOAL + 99999,
+    petitionLabel: '   community   supporters   with   a   very   long   name  ',
+  });
+  assert.equal(clampedCfg.enabled, true);
+  assert.equal(clampedCfg.goal, PETITION_MAX_GOAL);
+  assert.equal(clampedCfg.isInfinity, false);
+  assert.equal(clampedCfg.label.length, 32);
+
+  const negCfg = normalizePetitionSettings({
+    petitionModeEnabled: true,
+    petitionGoal: -50,
+    petitionLabel: '   ',
+  });
+  assert.equal(negCfg.goal, 0);
+  assert.equal(negCfg.isInfinity, true);
+  assert.equal(negCfg.label, 'signatures');
+
+  // Infinity mode progress
+  const infZero = computePetitionProgress(0, { petitionModeEnabled: true, petitionGoal: 0 });
+  assert.equal(infZero.isInfinity, true);
+  assert.equal(infZero.count, 0);
+  assert.equal(infZero.percent, null);
+  assert.equal(infZero.fillPercent, 100);
+  assert.equal(infZero.goalReached, false);
+
+  const infActive = computePetitionProgress(128, {
+    petitionModeEnabled: true,
+    petitionGoal: 0,
+    petitionLabel: 'pledges',
+  });
+  assert.equal(infActive.isInfinity, true);
+  assert.equal(infActive.count, 128);
+  assert.equal(infActive.label, 'pledges');
+  assert.equal(infActive.fillPercent, 100);
+
+  // Finite goal progress: zero, tiny positive sliver, mid-progress, exact goal, over-goal
+  const zeroGoal = computePetitionProgress(0, { petitionModeEnabled: true, petitionGoal: 500 });
+  assert.equal(zeroGoal.percent, 0);
+  assert.equal(zeroGoal.fillPercent, 0);
+  assert.equal(zeroGoal.remaining, 500);
+  assert.equal(zeroGoal.goalReached, false);
+
+  const tinySliver = computePetitionProgress(1, { petitionModeEnabled: true, petitionGoal: 1000 });
+  assert.equal(tinySliver.percent, 0.1);
+  assert.equal(tinySliver.fillPercent, 3); // Minimum visible prismatic sliver
+  assert.equal(tinySliver.remaining, 999);
+
+  const mid = computePetitionProgress(42, { petitionModeEnabled: true, petitionGoal: 100 });
+  assert.equal(mid.percent, 42);
+  assert.equal(mid.fillPercent, 42);
+  assert.equal(mid.remaining, 58);
+  assert.equal(mid.goalReached, false);
+
+  const exact = computePetitionProgress(100, { petitionModeEnabled: true, petitionGoal: 100 });
+  assert.equal(exact.percent, 100);
+  assert.equal(exact.fillPercent, 100);
+  assert.equal(exact.remaining, 0);
+  assert.equal(exact.goalReached, true);
+  assert.equal(exact.overGoalBy, 0);
+
+  const over = computePetitionProgress(125, { petitionModeEnabled: true, petitionGoal: 100 });
+  assert.equal(over.percent, 100);
+  assert.equal(over.fillPercent, 100);
+  assert.equal(over.remaining, 0);
+  assert.equal(over.goalReached, true);
+  assert.equal(over.overGoalBy, 25);
+});
+
 
 
 

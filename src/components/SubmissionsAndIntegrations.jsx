@@ -15,7 +15,11 @@ import {
   Bell,
   BellOff,
 } from 'lucide-react';
-import { createShortId, buildFormEmbedSnippet } from '../../shared/engine.js';
+import {
+  createShortId,
+  buildFormEmbedSnippet,
+  PETITION_MAX_GOAL,
+} from '../../shared/engine.js';
 import {
   generateFormKeypair,
   decryptSubmissionPayload,
@@ -28,6 +32,7 @@ import {
 } from '../utils/e2ee.js';
 import { auth } from '../firebase.js';
 import { AiPluginPanel } from './AiPluginPanel.jsx';
+import PetitionCounterBar from './PetitionCounterBar.jsx';
 
 function isFileAttachment(val) {
   return Boolean(val && typeof val === 'object' && val.__isiformFile && typeof val.key === 'string');
@@ -958,6 +963,7 @@ export function SettingsAndWebhooksPanel({
   settings,
   questions,
   webhooks,
+  submissionCount = 0,
   getIdToken,
   ownerEmail = '',
   onUpdateSettings,
@@ -976,6 +982,25 @@ export function SettingsAndWebhooksPanel({
   const [whDesc, setWhDesc] = useState('');
   const [testingId, setTestingId] = useState('');
   const [testNotice, setTestNotice] = useState('');
+  const petitionEnabled = Boolean(settings?.petitionModeEnabled);
+  const petitionGoalNum =
+    Number.isFinite(Number(settings?.petitionGoal)) && Number(settings?.petitionGoal) > 0
+      ? Math.floor(Number(settings.petitionGoal))
+      : 0;
+  const petitionIsInfinity = petitionGoalNum === 0;
+  const [lastFinitePetitionGoal, setLastFinitePetitionGoal] = useState(() =>
+    petitionGoalNum > 0 ? petitionGoalNum : 100
+  );
+  const [petitionGoalDraft, setPetitionGoalDraft] = useState(() =>
+    petitionGoalNum > 0 ? String(petitionGoalNum) : '100'
+  );
+
+  useEffect(() => {
+    if (petitionGoalNum > 0) {
+      setLastFinitePetitionGoal(petitionGoalNum);
+      setPetitionGoalDraft(String(petitionGoalNum));
+    }
+  }, [petitionGoalNum, form?.id]);
 
   const enableE2eeMode = async () => {
     const pair = await generateFormKeypair();
@@ -1214,6 +1239,172 @@ export function SettingsAndWebhooksPanel({
             />
           </div>
         </div>
+      </div>
+
+      {/* Live Petition Counter Bar */}
+      <div className="clean-section">
+        <div>
+          <h2 className="section-heading" style={{ marginBottom: 4 }}>
+            Live petition counter
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
+            Show a live animated prismatic submission bar on Preview and published forms toward a desired target or infinity (♾️).
+          </p>
+        </div>
+
+        <div className="embed-toggle-row">
+          <label className="zen-switch-label">
+            <input
+              type="checkbox"
+              role="switch"
+              name="petitionModeEnabled"
+              className="zen-switch-input"
+              checked={petitionEnabled}
+              onChange={(e) => onUpdateSettings({ petitionModeEnabled: e.target.checked })}
+            />
+            <span className="zen-switch-text">Enable live petition counter bar</span>
+          </label>
+          <span className="inline-status" style={{ color: 'var(--fg-muted)' }}>
+            {petitionEnabled
+              ? petitionIsInfinity
+                ? 'Active · open-ended toward ♾️'
+                : `Active · target ${petitionGoalNum.toLocaleString()}`
+              : 'Off · submission count stays private'}
+          </span>
+        </div>
+
+        {petitionEnabled && (
+          <div className="petition-settings-panel">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Target mode</span>
+              <div className="petition-mode-segment" role="group" aria-label="Petition goal mode">
+                <button
+                  type="button"
+                  className={`petition-mode-btn${!petitionIsInfinity ? ' active' : ''}`}
+                  aria-pressed={!petitionIsInfinity}
+                  onClick={() => {
+                    const nextGoal = Math.max(1, lastFinitePetitionGoal || 100);
+                    onUpdateSettings({ petitionGoal: nextGoal });
+                  }}
+                >
+                  Desired amount
+                </button>
+                <button
+                  type="button"
+                  className={`petition-mode-btn${petitionIsInfinity ? ' active' : ''}`}
+                  aria-pressed={petitionIsInfinity}
+                  onClick={() => {
+                    if (petitionGoalNum > 0) setLastFinitePetitionGoal(petitionGoalNum);
+                    onUpdateSettings({ petitionGoal: 0 });
+                  }}
+                >
+                  <span aria-hidden="true">♾️</span> Infinity
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+              {!petitionIsInfinity ? (
+                <div>
+                  <label
+                    htmlFor="petition-goal-input"
+                    style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}
+                  >
+                    Desired target amount
+                  </label>
+                  <input
+                    id="petition-goal-input"
+                    type="number"
+                    min={1}
+                    max={PETITION_MAX_GOAL}
+                    className="doc-field-box tabular-nums"
+                    value={petitionGoalDraft}
+                    onChange={(e) => {
+                      const rawStr = e.target.value;
+                      setPetitionGoalDraft(rawStr);
+                      if (rawStr.trim() === '') return;
+                      const parsed = Math.floor(Number(rawStr));
+                      if (Number.isFinite(parsed) && parsed >= 1) {
+                        const nextGoal = Math.min(PETITION_MAX_GOAL, parsed);
+                        setLastFinitePetitionGoal(nextGoal);
+                        onUpdateSettings({ petitionGoal: nextGoal });
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Math.floor(Number(petitionGoalDraft));
+                      const fallback = Math.max(1, lastFinitePetitionGoal || 100);
+                      const nextGoal =
+                        Number.isFinite(parsed) && parsed >= 1
+                          ? Math.min(PETITION_MAX_GOAL, parsed)
+                          : fallback;
+                      setLastFinitePetitionGoal(nextGoal);
+                      setPetitionGoalDraft(String(nextGoal));
+                      if (nextGoal !== petitionGoalNum) {
+                        onUpdateSettings({ petitionGoal: nextGoal });
+                      }
+                    }}
+                  />
+                  <div className="petition-preset-row" aria-label="Quick goal presets">
+                    {[100, 500, 1000, 5000, 10000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`petition-preset-chip${petitionGoalNum === preset ? ' active' : ''}`}
+                        onClick={() => {
+                          setLastFinitePetitionGoal(preset);
+                          setPetitionGoalDraft(String(preset));
+                          onUpdateSettings({ petitionGoal: preset });
+                        }}
+                      >
+                        {preset.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Open-ended target</span>
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
+                    Displays a continuous animated prismatic bar counting live toward ♾️ with no cap.
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="petition-label-input"
+                  style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}
+                >
+                  Counter label
+                </label>
+                <input
+                  id="petition-label-input"
+                  type="text"
+                  maxLength={32}
+                  className="doc-field-box"
+                  placeholder="signatures"
+                  value={settings.petitionLabel ?? 'signatures'}
+                  onChange={(e) => onUpdateSettings({ petitionLabel: e.target.value.slice(0, 32) })}
+                />
+                <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--fg-muted)' }}>
+                  Shown beside the counter (e.g. signatures, supporters, pledges).
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-muted)' }}>
+                Bar preview
+              </span>
+              <PetitionCounterBar
+                count={submissionCount}
+                settings={settings}
+                isPreviewMode
+                compact
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Signed Webhooks */}

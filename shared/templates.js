@@ -23,6 +23,10 @@ export const DEFAULT_FORM_SETTINGS = Object.freeze({
   notifyOwnerByEmail: false,
   enableStatusTracker: true,
   allowPrefillLock: true,
+  // Live petition counter bar
+  petitionModeEnabled: false,
+  petitionGoal: 0,
+  petitionLabel: 'signatures',
 });
 
 // Retained for engine unit-test coverage of branching, calculations, hidden fields, and repeatable tables.
