@@ -35,7 +35,7 @@
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "0.0.2",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.4.0",
     "eslint": "^9.0.0",
     "firebase": "^13.5.1",
     "lucide-react": "^0.477.0",
