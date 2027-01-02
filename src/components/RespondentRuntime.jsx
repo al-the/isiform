@@ -25,6 +25,7 @@ import {
   COUNTRIES,
   parseEmbedMedia,
   isTransparentEmbedParams,
+  normalizeBlockAlign,
 } from '../../shared/engine.js';
 import { sanitizeHyperlinkUrl } from '../../shared/richText.js';
 import { isEmbeddedIframe } from '../firebase.js';
@@ -589,11 +590,13 @@ export default function RespondentRuntime({
     if (unit.kind === 'STATIC_BLOCK') {
       const b = unit.blocks[0];
       if (!b) return null;
+      const isCentered = normalizeBlockAlign(b.payload?.align) === 'center';
+      const alignClass = isCentered ? 'block-align-center' : undefined;
       if (b.type === 'FORM_TITLE') {
         return (
           <h1
             key={b.uuid}
-            className="title-h1-input"
+            className={`title-h1-input${isCentered ? ' block-align-center' : ''}`}
             style={{ margin: 0 }}
           >
             {unit.resolvedText
@@ -604,21 +607,21 @@ export default function RespondentRuntime({
       }
       if (b.type === 'HEADING_1') {
         return (
-          <h2 key={b.uuid} style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
+          <h2 key={b.uuid} className={alignClass} style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: 0 }}>
             {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </h2>
         );
       }
       if (b.type === 'HEADING_2') {
         return (
-          <h2 key={b.uuid} style={{ fontSize: 19, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>
+          <h2 key={b.uuid} className={alignClass} style={{ fontSize: 19, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>
             {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </h2>
         );
       }
       if (b.type === 'HEADING_3') {
         return (
-          <h3 key={b.uuid} style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>
+          <h3 key={b.uuid} className={alignClass} style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>
             {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </h3>
         );
@@ -626,7 +629,7 @@ export default function RespondentRuntime({
       if (b.type === 'TITLE') {
         if (!unit.resolvedText) return null;
         return (
-          <p key={b.uuid} style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em' }}>
+          <p key={b.uuid} className={alignClass} style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em' }}>
             {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </p>
         );
@@ -634,14 +637,14 @@ export default function RespondentRuntime({
       if (b.type === 'TEXT') {
         if (!unit.resolvedText) return null;
         return (
-          <p key={b.uuid} style={{ margin: 0, color: 'var(--fg-secondary)', fontSize: 15, lineHeight: 1.65 }}>
+          <p key={b.uuid} className={alignClass} style={{ margin: 0, color: 'var(--fg-secondary)', fontSize: 15, lineHeight: 1.65 }}>
             {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, true)}
           </p>
         );
       }
       if (b.type === 'LABEL') {
         return (
-          <span key={b.uuid} style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
+          <span key={b.uuid} className={alignClass} style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
             {renderFormattedInlineText(unit.resolvedTextRuns, unit.resolvedText, false)}
           </span>
         );
@@ -653,7 +656,7 @@ export default function RespondentRuntime({
         const media = parseEmbedMedia(b.payload.url, 'IMAGE');
         if (!media) return null;
         return (
-          <figure key={b.uuid} className="embedded-figure">
+          <figure key={b.uuid} className={`embedded-figure${isCentered ? ' is-centered' : ''}`}>
             <img
               src={media.src}
               alt={b.payload.alt || 'Embedded image'}
@@ -669,13 +672,14 @@ export default function RespondentRuntime({
       if (b.type === 'EMBED_VIDEO' && b.payload?.url) {
         const media = parseEmbedMedia(b.payload.url, 'EMBED_VIDEO');
         if (!media) return null;
+        const isShortVideo = /youtube\.com\/shorts\//i.test(String(b.payload?.url || ''));
         return (
-          <figure key={b.uuid} className="embedded-figure">
+          <figure key={b.uuid} className={`embedded-figure${isCentered ? ' is-centered' : ''}`}>
             {media.kind === 'video' ? (
               <video
                 controls
                 src={media.src}
-                style={{ width: '100%', maxHeight: 420, borderRadius: 'var(--radius-md)', background: '#000' }}
+                className="embedded-figure-video is-runtime"
               />
             ) : (
               <iframe
@@ -685,12 +689,7 @@ export default function RespondentRuntime({
                 referrerPolicy="strict-origin-when-cross-origin"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
-                style={{
-                  width: '100%',
-                  height: 340,
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-md)',
-                }}
+                className={`embedded-figure-iframe${isShortVideo ? ' is-short' : ''}`}
               />
             )}
             {b.payload.caption && (

@@ -360,9 +360,10 @@ const RichTextBlock = forwardRef(function RichTextBlock(
   useImperativeHandle(ref, () => ({
     focusRange(start, end) {
       const el = elRef.current;
-      if (!el) return;
+      if (!el) return null;
       el.focus({ preventScroll: true });
       setSelectionOffsets(el, start, end);
+      return getSafeSelectionRect(el, { start, end });
     },
   }));
 

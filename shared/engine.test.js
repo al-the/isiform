@@ -19,6 +19,9 @@ import {
   isTransparentEmbedParams,
   buildFormEmbedUrl,
   buildFormEmbedSnippet,
+  normalizeBlockStream,
+  isAlignableBlock,
+  normalizeBlockAlign,
 } from './engine.js';
 import { createStarterShowcaseTemplate } from './templates.js';
 
@@ -419,6 +422,71 @@ test('Embed sharing: standard vs transparent background URL, iframe snippet, and
     transparentSnippet,
     '<iframe src="https://isiform.dev/r/abc123?transparent=1" width="100%" height="640" frameborder="0" allowtransparency="true" style="background: transparent;" title="Feedback &quot;2026&quot; &amp; RSVP"></iframe>'
   );
+});
+
+test('Block alignment: helpers, normalization, duplication, and runtime preservation', () => {
+  assert.equal(normalizeBlockAlign('center'), 'center');
+  assert.equal(normalizeBlockAlign('left'), 'left');
+  assert.equal(normalizeBlockAlign('right'), 'left');
+  assert.equal(normalizeBlockAlign(undefined), 'left');
+
+  // All 7 layout text blocks + IMAGE + EMBED_VIDEO are alignable
+  for (const type of ['FORM_TITLE', 'HEADING_1', 'HEADING_2', 'HEADING_3', 'TEXT', 'LABEL', 'TITLE', 'IMAGE', 'EMBED_VIDEO']) {
+    assert.equal(
+      isAlignableBlock({ type, groupType: 'TEXT' }),
+      true,
+      `Expected ${type} (TEXT group) to be alignable`
+    );
+  }
+
+  // Question prompts and non-supported blocks are NOT alignable
+  assert.equal(isAlignableBlock({ type: 'TITLE', groupType: 'QUESTION' }), false);
+  assert.equal(isAlignableBlock({ type: 'INPUT_TEXT', groupType: 'INPUT_TEXT' }), false);
+  assert.equal(isAlignableBlock({ type: 'EMBED_AUDIO', groupType: 'TEXT' }), false);
+  assert.equal(isAlignableBlock({ type: 'EMBED', groupType: 'TEXT' }), false);
+  assert.equal(isAlignableBlock({ type: 'DIVIDER', groupType: 'TEXT' }), false);
+  assert.equal(isAlignableBlock(null), false);
+
+  const normalized = normalizeBlockStream([
+    createBlock('FORM_TITLE', 'TEXT', { text: 'Welcome', align: 'center' }),
+    createBlock('TEXT', 'TEXT', { text: 'Left body', align: 'left' }),
+    createBlock('HEADING_1', 'TEXT', { text: 'Invalid align', align: 'right' }),
+    createBlock('IMAGE', 'TEXT', { url: '/images/test.jpg', align: 'center' }),
+    createBlock('EMBED_VIDEO', 'TEXT', { url: 'https://youtu.be/abc123', align: 'center' }),
+    createBlock('TITLE', 'QUESTION', { text: 'Your name', align: 'center' }),
+    createBlock('INPUT_TEXT', 'INPUT_TEXT', { placeholder: 'Ada', align: 'center' }),
+    createBlock('EMBED_AUDIO', 'TEXT', { url: 'https://example.com/a.mp3', align: 'center' }),
+    createBlock('EMBED', 'TEXT', { url: 'https://example.com', align: 'center' }),
+    createBlock('DIVIDER', 'TEXT', { align: 'center' }),
+    createBlock('PAGE_BREAK', 'PAGE_BREAK', { isThankYouPage: true, button: { label: 'Done' } }),
+    createBlock('HEADING_2', 'TEXT', { text: 'Thanks!', align: 'center' }),
+  ]);
+
+  assert.equal(normalized[0].payload.align, 'center');
+  assert.equal('align' in normalized[1].payload, false);
+  assert.equal('align' in normalized[2].payload, false);
+  assert.equal(normalized[3].payload.align, 'center');
+  assert.equal(normalized[4].payload.align, 'center');
+  assert.equal('align' in normalized[5].payload, false);
+  assert.equal('align' in normalized[6].payload, false);
+  assert.equal('align' in normalized[7].payload, false);
+  assert.equal('align' in normalized[8].payload, false);
+  assert.equal('align' in normalized[9].payload, false);
+  assert.equal(normalized[11].payload.align, 'center');
+
+  const duplicated = cloneBlocksForDuplicate(normalized, 'Welcome Copy');
+  assert.equal(duplicated[0].payload.align, 'center');
+  assert.equal(duplicated[3].payload.align, 'center');
+  assert.equal(duplicated[4].payload.align, 'center');
+  assert.equal(duplicated[11].payload.align, 'center');
+
+  const runtime = deriveRuntimeState(normalized, {});
+  const pageUnits = runtime.respondentPages[0].units;
+  assert.equal(pageUnits.find((u) => u.widgetType === 'FORM_TITLE')?.blocks[0]?.payload?.align, 'center');
+  assert.equal(pageUnits.find((u) => u.widgetType === 'IMAGE')?.blocks[0]?.payload?.align, 'center');
+  assert.equal(pageUnits.find((u) => u.widgetType === 'EMBED_VIDEO')?.blocks[0]?.payload?.align, 'center');
+  const tyUnits = runtime.thankYouPages[0].units;
+  assert.equal(tyUnits.find((u) => u.widgetType === 'HEADING_2')?.blocks[0]?.payload?.align, 'center');
 });
 
 

@@ -25,6 +25,8 @@ import {
   ExternalLink,
   Unlink,
   Check,
+  AlignLeft,
+  AlignCenter,
 } from 'lucide-react';
 import {
   SLASH_CATALOG,
@@ -40,6 +42,8 @@ import {
   OPERATOR_LABELS,
   getOperatorsForWidgetType,
   parseEmbedMedia,
+  isAlignableBlock,
+  normalizeBlockAlign,
 } from '../../shared/engine.js';
 import {
   toggleRunFormat,
@@ -59,6 +63,117 @@ const SLASH_CATEGORIES = [
   'Advanced blocks',
   'Input blocks',
 ];
+
+function useToolbarRovingFallback(toolbarRef, active) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const bar = toolbarRef.current;
+    if (!bar || typeof HTMLElement === 'undefined' || 'focusGroup' in HTMLElement.prototype) {
+      return undefined;
+    }
+
+    const getItems = () =>
+      Array.from(bar.querySelectorAll('button')).filter(
+        (el) => !el.disabled && el.getAttribute('hidden') === null
+      );
+
+    const items = getItems();
+    if (items.length === 0) return undefined;
+
+    items.forEach((btn, idx) => {
+      btn.tabIndex = idx === 0 ? 0 : -1;
+    });
+
+    const onFocusIn = (e) => {
+      const currentItems = getItems();
+      const target = e.target?.closest?.('button');
+      if (!target || !currentItems.includes(target)) return;
+      currentItems.forEach((btn) => {
+        btn.tabIndex = btn === target ? 0 : -1;
+      });
+    };
+
+    const onKeyDown = (e) => {
+      const currentItems = getItems();
+      if (currentItems.length === 0) return;
+      const target = e.target?.closest?.('button');
+      const idx = currentItems.indexOf(target);
+      if (idx === -1) return;
+
+      const vertical = bar.getAttribute('aria-orientation') === 'vertical';
+      const rtl = getComputedStyle(bar).direction === 'rtl';
+      const steps = vertical
+        ? { ArrowDown: 1, ArrowUp: -1 }
+        : { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 };
+
+      let nextIdx = -1;
+      if (e.key in steps) {
+        nextIdx = (idx + steps[e.key] + currentItems.length) % currentItems.length;
+      } else if (e.key === 'Home') {
+        nextIdx = 0;
+      } else if (e.key === 'End') {
+        nextIdx = currentItems.length - 1;
+      }
+
+      if (nextIdx !== -1) {
+        e.preventDefault();
+        currentItems[nextIdx].focus();
+      }
+    };
+
+    bar.addEventListener('focusin', onFocusIn);
+    bar.addEventListener('keydown', onKeyDown);
+    return () => {
+      bar.removeEventListener('focusin', onFocusIn);
+      bar.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolbarRef, active]);
+}
+
+function MediaAlignToolbar({ align, label, onChange }) {
+  const toolbarRef = useRef(null);
+  useToolbarRovingFallback(toolbarRef, true);
+  const isCentered = align === 'center';
+
+  return (
+    <div
+      ref={toolbarRef}
+      className="media-align-toolbar desktop-format-only"
+      role="toolbar"
+      aria-label={label}
+      {...({ focusgroup: 'toolbar wrap' })}
+    >
+      <div role="group" aria-label={label} className="media-align-group">
+        <button
+          type="button"
+          className={`selection-format-btn media-align-btn ${!isCentered ? 'active' : ''}`}
+          aria-label="Align left"
+          title="Align left"
+          aria-pressed={!isCentered}
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange('left');
+          }}
+        >
+          <AlignLeft size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={`selection-format-btn media-align-btn ${isCentered ? 'active' : ''}`}
+          aria-label="Align center"
+          title="Align center"
+          aria-pressed={isCentered}
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange('center');
+          }}
+        >
+          <AlignCenter size={14} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function getSmartDefaultCondition(field) {
   if (!field) {
@@ -236,7 +351,13 @@ export default function BlockStreamEditor({
 
   const slashInputRef = useRef(null);
   const linkInputRef = useRef(null);
+  const selectionToolbarRef = useRef(null);
   const unitElMapRef = useRef(new Map());
+
+  useToolbarRovingFallback(
+    selectionToolbarRef,
+    Boolean(selectionToolbar && !selectionToolbar.linkMode)
+  );
   const richBlockRefs = useRef(new Map());
   const dragPendingRef = useRef(null);
   const suppressMenuClickRef = useRef(false);
@@ -485,6 +606,23 @@ export default function BlockStreamEditor({
         return { ...b, payload: nextPayload };
       }),
       { immediate: Boolean(meta?.immediate), blockUuid: uuid }
+    );
+  };
+
+  const updateBlockAlign = (uuid, nextAlign) => {
+    const normalized = normalizeBlockAlign(nextAlign);
+    commitBlocks(
+      blocks.map((b) => {
+        if (b.uuid !== uuid) return b;
+        const nextPayload = { ...b.payload };
+        if (normalized === 'center') {
+          nextPayload.align = 'center';
+        } else {
+          delete nextPayload.align;
+        }
+        return { ...b, payload: nextPayload };
+      }),
+      { immediate: true, blockUuid: uuid }
     );
   };
 
@@ -1104,6 +1242,20 @@ export default function BlockStreamEditor({
     });
   };
 
+  const handleToolbarSetAlign = (nextAlign) => {
+    if (!selectionToolbar) return;
+    const { blockUuid, selStart, selEnd } = selectionToolbar;
+    updateBlockAlign(blockUuid, nextAlign);
+    requestAnimationFrame(() => {
+      const nextRect = richBlockRefs.current.get(blockUuid)?.focusRange(selStart, selEnd);
+      if (nextRect) {
+        setSelectionToolbar((prev) =>
+          prev && prev.blockUuid === blockUuid ? { ...prev, rect: nextRect } : prev
+        );
+      }
+    });
+  };
+
   const renderUnit = (unit) => {
     const unitIndex = unitIndexMap.get(unit.unitId) ?? 0;
     const isMenuOpen = contextUnitId === unit.unitId;
@@ -1213,6 +1365,28 @@ export default function BlockStreamEditor({
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <GitBranch size={13} /> Add logic
                 </span>
+              </button>
+            )}
+
+            {unit.kind === 'STATIC_BLOCK' && b0 && isAlignableBlock(b0) && (
+              <button
+                type="button"
+                className="context-btn desktop-format-only"
+                onClick={() => {
+                  const next = normalizeBlockAlign(b0.payload?.align) === 'center' ? 'left' : 'center';
+                  updateBlockAlign(b0.uuid, next);
+                  setContextUnitId(null);
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {normalizeBlockAlign(b0.payload?.align) === 'center' ? (
+                    <AlignCenter size={13} aria-hidden="true" />
+                  ) : (
+                    <AlignLeft size={13} aria-hidden="true" />
+                  )}
+                  Alignment
+                </span>
+                <strong>{normalizeBlockAlign(b0.payload?.align) === 'center' ? 'Center' : 'Left'}</strong>
               </button>
             )}
 
@@ -1332,6 +1506,8 @@ export default function BlockStreamEditor({
         {/* 2. STATIC BLOCKS (Typography, Embeds, Collapsible Logic/Variables) */}
         {unit.kind === 'STATIC_BLOCK' && b0 && (() => {
           const bIdx = blocks.findIndex((x) => x.uuid === b0.uuid);
+          const isCentered = normalizeBlockAlign(b0.payload?.align) === 'center';
+          const alignClass = isCentered ? ' block-align-center' : '';
           if (b0.type === 'FORM_TITLE') {
             return (
               <RichTextBlock
@@ -1341,7 +1517,7 @@ export default function BlockStreamEditor({
                 }}
                 blockUuid={b0.uuid}
                 aria-label="Form title"
-                className="bare-input title-h1-input"
+                className={`bare-input title-h1-input${alignClass}`}
                 placeholder="Form title"
                 allowNewline={false}
                 value={b0.payload?.text ?? ''}
@@ -1369,7 +1545,7 @@ export default function BlockStreamEditor({
                 }}
                 blockUuid={b0.uuid}
                 aria-label={b0.type}
-                className={`bare-input ${cls}`}
+                className={`bare-input ${cls}${alignClass}`}
                 placeholder={b0.type.replace('_', ' ').toLowerCase()}
                 allowNewline={false}
                 value={b0.payload?.text ?? ''}
@@ -1397,7 +1573,7 @@ export default function BlockStreamEditor({
                 }}
                 blockUuid={b0.uuid}
                 aria-label={b0.type}
-                className={`bare-input ${cls}`}
+                className={`bare-input ${cls}${alignClass}`}
                 placeholder="Type '/' to insert blocks, or '@' to mention..."
                 allowNewline={b0.type === 'TEXT'}
                 value={b0.payload?.text ?? ''}
@@ -1432,7 +1608,7 @@ export default function BlockStreamEditor({
             return (
               <div className="editor-image-block">
                 {media && (
-                  <figure className="embedded-figure">
+                  <figure className={`embedded-figure${isCentered ? ' is-centered' : ''}`}>
                     <img
                       src={media.src}
                       alt={b0.payload.alt || 'Embedded image'}
@@ -1481,6 +1657,11 @@ export default function BlockStreamEditor({
                       }}
                     />
                   </label>
+                  <MediaAlignToolbar
+                    align={isCentered ? 'center' : 'left'}
+                    label="Image alignment"
+                    onChange={(next) => updateBlockAlign(b0.uuid, next)}
+                  />
                 </div>
                 <div className="editor-image-controls">
                   <input
@@ -1509,6 +1690,8 @@ export default function BlockStreamEditor({
             b0.type === 'EMBED_AUDIO'
           ) {
             const media = parseEmbedMedia(b0.payload?.url, b0.type);
+            const isShortVideo =
+              b0.type === 'EMBED_VIDEO' && /youtube\.com\/shorts\//i.test(String(b0.payload?.url || ''));
             const embedPlaceholder =
               b0.type === 'EMBED_VIDEO'
                 ? 'Paste YouTube, Vimeo, Loom, or .mp4 URL...'
@@ -1518,12 +1701,12 @@ export default function BlockStreamEditor({
             return (
               <div className="editor-image-block">
                 {media && b0.type === 'EMBED_VIDEO' && (
-                  <figure className="embedded-figure">
+                  <figure className={`embedded-figure${isCentered ? ' is-centered' : ''}`}>
                     {media.kind === 'video' ? (
                       <video
                         controls
                         src={media.src}
-                        style={{ width: '100%', maxHeight: 360, borderRadius: 'var(--radius-md)', background: '#000' }}
+                        className="embedded-figure-video"
                       />
                     ) : (
                       <iframe
@@ -1533,12 +1716,7 @@ export default function BlockStreamEditor({
                         referrerPolicy="strict-origin-when-cross-origin"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowFullScreen
-                        style={{
-                          width: '100%',
-                          height: 315,
-                          border: '1px solid var(--border)',
-                          borderRadius: 'var(--radius-md)',
-                        }}
+                        className={`embedded-figure-iframe${isShortVideo ? ' is-short' : ''}`}
                       />
                     )}
                     {b0.payload?.caption && (
@@ -1569,7 +1747,14 @@ export default function BlockStreamEditor({
                   />
                 )}
                 <div className="editor-image-controls">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '2 1 260px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      flex: b0.type === 'EMBED_VIDEO' ? '2 1 240px' : '2 1 260px',
+                    }}
+                  >
                     <Link2 size={14} color="var(--fg-muted)" style={{ flexShrink: 0 }} />
                     <input
                       type="url"
@@ -1602,10 +1787,17 @@ export default function BlockStreamEditor({
                     <input
                       type="text"
                       className="doc-field-box"
-                      style={{ flex: '1 1 180px' }}
+                      style={{ flex: b0.type === 'EMBED_VIDEO' ? '1 1 150px' : '1 1 180px' }}
                       placeholder="Caption (optional)"
                       value={b0.payload?.caption ?? ''}
                       onChange={(e) => updateBlockPayload(b0.uuid, { caption: e.target.value })}
+                    />
+                  )}
+                  {b0.type === 'EMBED_VIDEO' && (
+                    <MediaAlignToolbar
+                      align={isCentered ? 'center' : 'left'}
+                      label="Video alignment"
+                      onChange={(next) => updateBlockAlign(b0.uuid, next)}
                     />
                   )}
                 </div>
@@ -2847,10 +3039,10 @@ export default function BlockStreamEditor({
           </div>
         )}
 
-        {/* Desktop Floating Text Formatting & Hyperlink Popover (Layout blocks only) */}
+        {/* Desktop Floating Text Formatting, Hyperlink & Alignment Popover (Layout blocks only) */}
         {selectionToolbar && isDesktopFormattingActive() && (() => {
           const rect = selectionToolbar.rect || { left: 200, top: 200, width: 120, bottom: 224 };
-          const popoverWidth = selectionToolbar.linkMode ? 320 : 210;
+          const popoverWidth = selectionToolbar.linkMode ? 320 : 286;
           const centerX = (rect.left || 0) + (rect.width || 0) / 2;
           const left = Math.min(
             window.innerWidth - popoverWidth - 12,
@@ -2861,13 +3053,17 @@ export default function BlockStreamEditor({
           const safeHref = selectionToolbar.formats?.href
             ? sanitizeHyperlinkUrl(selectionToolbar.formats.href)
             : '';
+          const activeBlock = blocks.find((item) => item.uuid === selectionToolbar.blockUuid);
+          const currentAlign = normalizeBlockAlign(activeBlock?.payload?.align);
 
           return (
             <div
+              ref={selectionToolbarRef}
               className="selection-format-popover"
               style={{ left, top }}
               role="toolbar"
-              aria-label="Text formatting and hyperlink"
+              aria-label="Text formatting and alignment"
+              {...({ focusgroup: 'toolbar wrap' })}
               onMouseDown={(e) => {
                 if (!e.target.closest('input')) e.preventDefault();
               }}
@@ -2881,7 +3077,7 @@ export default function BlockStreamEditor({
                   }}
                 >
                   <div className="selection-link-row">
-                    <Link2 size={14} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
+                    <Link2 size={14} aria-hidden="true" style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
                     <input
                       ref={linkInputRef}
                       type="text"
@@ -2912,7 +3108,7 @@ export default function BlockStreamEditor({
                       title="Apply link (Enter)"
                       aria-label="Apply hyperlink"
                     >
-                      <Check size={14} />
+                      <Check size={14} aria-hidden="true" />
                     </button>
                     {safeHref && (
                       <>
@@ -2924,7 +3120,7 @@ export default function BlockStreamEditor({
                           title="Open link in new tab"
                           aria-label="Open link"
                         >
-                          <ExternalLink size={13} />
+                          <ExternalLink size={13} aria-hidden="true" />
                         </a>
                         <button
                           type="button"
@@ -2933,7 +3129,7 @@ export default function BlockStreamEditor({
                           aria-label="Remove hyperlink"
                           onClick={() => handleApplyHyperlink('')}
                         >
-                          <Unlink size={13} />
+                          <Unlink size={13} aria-hidden="true" />
                         </button>
                       </>
                     )}
@@ -2946,37 +3142,39 @@ export default function BlockStreamEditor({
                 </form>
               ) : (
                 <div className="selection-format-actions">
-                  <button
-                    type="button"
-                    className={`selection-format-btn ${selectionToolbar.formats?.bold ? 'active' : ''}`}
-                    title="Bold (Ctrl/⌘ + B)"
-                    aria-label="Bold"
-                    aria-pressed={Boolean(selectionToolbar.formats?.bold)}
-                    onClick={() => handleToolbarToggleFormat('bold')}
-                  >
-                    <Bold size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`selection-format-btn ${selectionToolbar.formats?.italic ? 'active' : ''}`}
-                    title="Italic (Ctrl/⌘ + I)"
-                    aria-label="Italic"
-                    aria-pressed={Boolean(selectionToolbar.formats?.italic)}
-                    onClick={() => handleToolbarToggleFormat('italic')}
-                  >
-                    <Italic size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`selection-format-btn ${selectionToolbar.formats?.underline ? 'active' : ''}`}
-                    title="Underline (Ctrl/⌘ + U)"
-                    aria-label="Underline"
-                    aria-pressed={Boolean(selectionToolbar.formats?.underline)}
-                    onClick={() => handleToolbarToggleFormat('underline')}
-                  >
-                    <Underline size={14} />
-                  </button>
-                  <span className="selection-format-sep" aria-hidden="true" />
+                  <div role="group" aria-label="Text style" className="selection-format-group">
+                    <button
+                      type="button"
+                      className={`selection-format-btn ${selectionToolbar.formats?.bold ? 'active' : ''}`}
+                      title="Bold (Ctrl/⌘ + B)"
+                      aria-label="Bold"
+                      aria-pressed={Boolean(selectionToolbar.formats?.bold)}
+                      onClick={() => handleToolbarToggleFormat('bold')}
+                    >
+                      <Bold size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`selection-format-btn ${selectionToolbar.formats?.italic ? 'active' : ''}`}
+                      title="Italic (Ctrl/⌘ + I)"
+                      aria-label="Italic"
+                      aria-pressed={Boolean(selectionToolbar.formats?.italic)}
+                      onClick={() => handleToolbarToggleFormat('italic')}
+                    >
+                      <Italic size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`selection-format-btn ${selectionToolbar.formats?.underline ? 'active' : ''}`}
+                      title="Underline (Ctrl/⌘ + U)"
+                      aria-label="Underline"
+                      aria-pressed={Boolean(selectionToolbar.formats?.underline)}
+                      onClick={() => handleToolbarToggleFormat('underline')}
+                    >
+                      <Underline size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <span className="selection-format-sep" role="separator" aria-orientation="vertical" />
                   <button
                     type="button"
                     className={`selection-format-btn link-btn ${safeHref ? 'active' : ''}`}
@@ -2984,9 +3182,32 @@ export default function BlockStreamEditor({
                     aria-label={safeHref ? 'Edit hyperlink' : 'Add hyperlink'}
                     onClick={() => handleOpenLinkPopover(selectionToolbar)}
                   >
-                    <Link2 size={13} />
+                    <Link2 size={13} aria-hidden="true" />
                     <span>{safeHref ? 'Edit link' : 'Link'}</span>
                   </button>
+                  <span className="selection-format-sep" role="separator" aria-orientation="vertical" />
+                  <div role="group" aria-label="Text alignment" className="selection-format-group">
+                    <button
+                      type="button"
+                      className={`selection-format-btn ${currentAlign !== 'center' ? 'active' : ''}`}
+                      title="Align left"
+                      aria-label="Align left"
+                      aria-pressed={currentAlign !== 'center'}
+                      onClick={() => handleToolbarSetAlign('left')}
+                    >
+                      <AlignLeft size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`selection-format-btn ${currentAlign === 'center' ? 'active' : ''}`}
+                      title="Align center"
+                      aria-label="Align center"
+                      aria-pressed={currentAlign === 'center'}
+                      onClick={() => handleToolbarSetAlign('center')}
+                    >
+                      <AlignCenter size={14} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

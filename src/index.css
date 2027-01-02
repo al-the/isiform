@@ -1331,6 +1331,12 @@ body.isiform-reordering * {
   opacity: 0.85;
 }
 
+.block-align-center {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
 .title-h1-input {
   font-size: clamp(1.75rem, 3.2vw, 2.25rem);
   font-weight: 700;
@@ -2098,25 +2104,66 @@ body.isiform-reordering * {
   margin: 0;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
   width: 100%;
+}
+
+.embedded-figure.is-centered {
+  align-items: center;
+  text-align: center;
 }
 
 .editor-image-preview,
 .embedded-figure-img {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  height: auto;
   max-height: 360px;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
+}
+
+.embedded-figure-video {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 360px;
+  border-radius: var(--radius-md);
+  background: #000000;
+}
+
+.embedded-figure-video.is-runtime {
+  max-height: 420px;
+}
+
+.embedded-figure-iframe {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.embedded-figure-iframe.is-short {
+  max-width: 270px;
+  aspect-ratio: 9 / 16;
 }
 
 .embedded-figcaption {
   font-size: 12.5px;
   color: var(--fg-muted);
   line-height: 1.45;
+}
+
+.embedded-figure.is-centered .embedded-figcaption {
+  text-align: center;
 }
 
 /* =========================================================================
@@ -3927,6 +3974,14 @@ body.isiform-reordering * {
 .selection-format-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.selection-format-group,
+.media-align-group {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
 }
 
@@ -3935,8 +3990,8 @@ body.isiform-reordering * {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 28px;
-  height: 28px;
+  min-inline-size: 28px;
+  min-block-size: 28px;
   padding: 0 6px;
   border: none;
   border-radius: 6px;
@@ -3946,22 +4001,36 @@ body.isiform-reordering * {
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  transition: background var(--dur-fast) var(--ease-zen), color var(--dur-fast) var(--ease-zen);
 }
 
-.selection-format-btn:hover {
-  background: var(--bg-hover);
-  color: var(--fg);
+@media (prefers-reduced-motion: no-preference) {
+  .selection-format-btn {
+    transition: background var(--dur-fast) var(--ease-zen), color var(--dur-fast) var(--ease-zen), box-shadow var(--dur-fast) var(--ease-zen);
+  }
 }
 
-.selection-format-btn.active {
+@media (hover: hover) {
+  .selection-format-btn:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+
+  .selection-format-btn.danger:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+}
+
+.selection-format-btn:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.selection-format-btn.active,
+.selection-format-btn[aria-pressed='true'] {
   background: var(--bg-muted);
   color: var(--fg);
-}
-
-.selection-format-btn.danger:hover {
-  background: var(--danger-bg);
-  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .selection-format-btn.link-btn {
@@ -3969,10 +4038,21 @@ body.isiform-reordering * {
 }
 
 .selection-format-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--border);
+  border-inline-start: 1px solid var(--border);
+  inline-size: 0;
+  block-size: 16px;
   margin: 0 3px;
+}
+
+.media-align-toolbar {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  box-shadow: var(--shadow-porcelain);
+  flex-shrink: 0;
 }
 
 .selection-link-form {
@@ -4012,7 +4092,8 @@ body.isiform-reordering * {
 }
 
 @media (max-width: 768px), (hover: none) and (pointer: coarse) {
-  .selection-format-popover {
+  .selection-format-popover,
+  .desktop-format-only {
     display: none !important;
   }
 }
@@ -4120,6 +4201,19 @@ body.isiform-reordering * {
 
   .zen-switch-input:checked::before {
     background: HighlightText;
+  }
+
+  .selection-format-btn.active,
+  .selection-format-btn[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .selection-format-sep {
+    border-inline-start-color: ButtonText;
   }
 }
 

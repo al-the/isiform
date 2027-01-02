@@ -101,6 +101,38 @@ export const INPUT_PRIMITIVE_TYPES = new Set([
   'REPEATABLE_TABLE',
 ]);
 
+export const ALIGNABLE_LAYOUT_BLOCK_TYPES = new Set([
+  'FORM_TITLE',
+  'HEADING_1',
+  'HEADING_2',
+  'HEADING_3',
+  'TEXT',
+  'LABEL',
+  'TITLE',
+]);
+
+export const ALIGNABLE_MEDIA_BLOCK_TYPES = new Set([
+  'IMAGE',
+  'EMBED_VIDEO',
+]);
+
+export const ALIGNABLE_BLOCK_TYPES = new Set([
+  ...ALIGNABLE_LAYOUT_BLOCK_TYPES,
+  ...ALIGNABLE_MEDIA_BLOCK_TYPES,
+]);
+
+export function isAlignableBlock(block) {
+  return Boolean(
+    block &&
+      ALIGNABLE_BLOCK_TYPES.has(block.type) &&
+      !(block.type === 'TITLE' && block.groupType === 'QUESTION')
+  );
+}
+
+export function normalizeBlockAlign(rawAlign) {
+  return rawAlign === 'center' ? 'center' : 'left';
+}
+
 export const COUNTRIES = Object.freeze([
   'Malaysia',
   'Singapore',
@@ -551,13 +583,25 @@ export function instantiateCatalogItem(item) {
 
 export function normalizeBlockStream(rawBlocks) {
   if (!Array.isArray(rawBlocks)) return [];
-  const blocks = rawBlocks.map((b) => ({
-    uuid: String(b.uuid || createUuid()),
-    type: BLOCK_TYPE_SET.has(b.type) ? b.type : 'TEXT',
-    groupUuid: String(b.groupUuid || createUuid()),
-    groupType: String(b.groupType || b.type || 'TEXT'),
-    payload: b.payload && typeof b.payload === 'object' ? { ...b.payload } : {},
-  }));
+  const blocks = rawBlocks.map((b) => {
+    const type = BLOCK_TYPE_SET.has(b.type) ? b.type : 'TEXT';
+    const groupType = String(b.groupType || b.type || 'TEXT');
+    const payload = b.payload && typeof b.payload === 'object' ? { ...b.payload } : {};
+    if ('align' in payload) {
+      if (isAlignableBlock({ type, groupType }) && payload.align === 'center') {
+        payload.align = 'center';
+      } else {
+        delete payload.align;
+      }
+    }
+    return {
+      uuid: String(b.uuid || createUuid()),
+      type,
+      groupUuid: String(b.groupUuid || createUuid()),
+      groupType,
+      payload,
+    };
+  });
 
   const optionGroups = new Map();
   const pageBreaks = [];
