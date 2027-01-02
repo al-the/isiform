@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Download,
   Trash2,
@@ -14,6 +14,10 @@ import {
   X,
   Bell,
   BellOff,
+  ChevronDown,
+  SlidersHorizontal,
+  Sparkles,
+  Users,
 } from 'lucide-react';
 import {
   createShortId,
@@ -989,6 +993,14 @@ export function SharePanel({ form, questions, isSavedToCloud }) {
   );
 }
 
+const DEFAULT_ADVANCED_SECTIONS = {
+  routing: false,
+  e2ee: false,
+  petition: false,
+  webhooks: false,
+  ai: false,
+};
+
 export function SettingsAndWebhooksPanel({
   form,
   settings,
@@ -997,6 +1009,7 @@ export function SettingsAndWebhooksPanel({
   submissionCount = 0,
   getIdToken,
   ownerEmail = '',
+  openSectionRequest = null,
   onUpdateSettings,
   onToggleClosed,
   onToggleOwnerEmailNotifications,
@@ -1013,6 +1026,14 @@ export function SettingsAndWebhooksPanel({
   const [whDesc, setWhDesc] = useState('');
   const [testingId, setTestingId] = useState('');
   const [testNotice, setTestNotice] = useState('');
+  const [aiConnectedCount, setAiConnectedCount] = useState(0);
+  const [openSections, setOpenSections] = useState(() =>
+    openSectionRequest?.section && openSectionRequest.section in DEFAULT_ADVANCED_SECTIONS
+      ? { ...DEFAULT_ADVANCED_SECTIONS, [openSectionRequest.section]: true }
+      : { ...DEFAULT_ADVANCED_SECTIONS }
+  );
+  const e2eeSectionRef = useRef(null);
+
   const petitionEnabled = Boolean(settings?.petitionModeEnabled);
   const petitionGoalNum =
     Number.isFinite(Number(settings?.petitionGoal)) && Number(settings?.petitionGoal) > 0
@@ -1034,9 +1055,38 @@ export function SettingsAndWebhooksPanel({
     }
   }, [petitionGoalNum, form?.id]);
 
+  useEffect(() => {
+    const target = openSectionRequest?.section;
+    if (!target || !(target in DEFAULT_ADVANCED_SECTIONS)) return;
+    setOpenSections((prev) => ({ ...prev, [target]: true }));
+    if (target === 'e2ee') {
+      requestAnimationFrame(() => {
+        e2eeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+  }, [openSectionRequest?.section, openSectionRequest?.nonce]);
+
+  const handleSectionToggle = (key) => (e) => {
+    const isOpen = e.currentTarget.open;
+    setOpenSections((prev) => (prev[key] === isOpen ? prev : { ...prev, [key]: isOpen }));
+  };
+
+  const anyAdvancedOpen = Object.values(openSections).some(Boolean);
+  const toggleAllAdvanced = () => {
+    const nextState = !anyAdvancedOpen;
+    setOpenSections({
+      routing: nextState,
+      e2ee: nextState,
+      petition: nextState,
+      webhooks: nextState,
+      ai: nextState,
+    });
+  };
+
   const enableE2eeMode = async () => {
     const pair = await generateFormKeypair();
     setGeneratedSecretKey(pair.secretKey);
+    setOpenSections((prev) => ({ ...prev, e2ee: true }));
     await onUpdateSettings({
       e2eeEnabled: true,
       e2eePublicKey: pair.publicKey,
@@ -1079,490 +1129,718 @@ export function SettingsAndWebhooksPanel({
     setWhDesc('');
   };
 
+  const activeRoutingCustomizations = [
+    Boolean(settings.uniqueSubmissionKey),
+    Boolean(settings.redirectOnCompletion?.trim()),
+    settings.enableStatusTracker === false,
+  ].filter(Boolean).length;
+
+  const activeWebhookCount = webhooks.filter((wh) => wh.isActive !== false).length;
+
   return (
-    <div className="clean-view">
-      {/* End-to-End Encrypted Storage Mode */}
-      <div className="clean-section">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-          <div style={{ maxWidth: 560 }}>
-            <h1 className="page-heading" style={{ marginBottom: 6 }}>
-              Settings & Integrations
-            </h1>
-            <h2 className="section-heading" style={{ margin: '18px 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <KeyRound size={17} /> End-to-End Encrypted Storage Mode
-            </h2>
-            <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
-              Respondent browsers encrypt answers and file attachments locally (ECDH P-256 + per-file AES-256-GCM) before submission. Uploaded files are stored anonymously as <code className="kbd-hint">.enc</code> blobs, and only your downloaded secret key can decrypt responses and files.
-            </p>
-          </div>
-
-          {settings.e2eeEnabled ? (
-            <button type="button" className="btn btn-outline" onClick={disableE2eeMode}>
-              Disable E2EE
-            </button>
-          ) : (
-            <button type="button" className="btn btn-primary" onClick={enableE2eeMode}>
-              <Lock size={14} /> Enable E2EE & download key
-            </button>
-          )}
-        </div>
-
-        {generatedSecretKey && (
-          <div className="receipt-box" style={{ marginTop: 8 }}>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>
-              Save your secret key — we never store a copy on the server:
-            </div>
-            <code
-              style={{
-                display: 'block',
-                wordBreak: 'break-all',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 12.5,
-                padding: 12,
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-xs)',
-              }}
-            >
-              {generatedSecretKey}
-            </code>
-          </div>
-        )}
-      </div>
-
-      {/* Form Controls */}
-      <div className="clean-section">
-        <h2 className="section-heading">Access & receipts</h2>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5 }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={Boolean(form.isClosed)}
-              onChange={(e) => onToggleClosed(e.target.checked)}
-            />
-            Close form to new submissions
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={settings.enableReceipt !== false}
-              onChange={(e) => onUpdateSettings({ enableReceipt: e.target.checked })}
-            />
-            Issue official submission receipt & Reference ID on completion
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              name="autoEmailReceipt"
-              checked={
-                settings.e2eeEnabled
-                  ? settings.autoEmailReceipt === true
-                  : settings.autoEmailReceipt !== false
-              }
-              onChange={(e) => onUpdateSettings({ autoEmailReceipt: e.target.checked })}
-            />
-            <span>
-              Automatically email an HTML copy to respondent when an email field is filled
-              {settings.e2eeEnabled && (
-                <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
-                  (off by default in E2EE mode so respondent emails never leave encrypted storage)
-                </span>
-              )}
-            </span>
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              name="notifyOwnerByEmail"
-              checked={Boolean(settings.notifyOwnerByEmail)}
-              onChange={(e) =>
-                onToggleOwnerEmailNotifications
-                  ? onToggleOwnerEmailNotifications(e.target.checked)
-                  : onUpdateSettings({ notifyOwnerByEmail: e.target.checked })
-              }
-            />
-            <span>
-              Email form owner when a new response arrives
-              {ownerEmail ? (
-                <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
-                  ({ownerEmail})
-                </span>
-              ) : (
-                <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
-                  (uses your sign-in email)
-                </span>
-              )}
-            </span>
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              name="enableStatusTracker"
-              checked={settings.enableStatusTracker !== false}
-              onChange={(e) => onUpdateSettings({ enableStatusTracker: e.target.checked })}
-            />
-            Enable public status tracker page (/track/sub_...)
-          </label>
-          {onToggleBrowserNotifications && notificationPermission !== 'unsupported' && (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={Boolean(browserNotificationsEnabled && notificationPermission === 'granted')}
-                onChange={() => onToggleBrowserNotifications()}
-              />
-              <span>
-                Send a browser notification when a new response arrives
-                {notificationPermission === 'denied' ? (
-                  <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
-                    (blocked in browser settings)
-                  </span>
-                ) : null}
-              </span>
-            </label>
-          )}
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginTop: 6 }}>
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
-              Submit button label
-            </label>
-            <input
-              type="text"
-              className="doc-field-box"
-              value={settings.submitButtonLabel || 'Submit'}
-              onChange={(e) => onUpdateSettings({ submitButtonLabel: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
-              Response limit (0 = unlimited)
-            </label>
-            <input
-              type="number"
-              min={0}
-              className="doc-field-box"
-              value={settings.submissionLimit ?? 0}
-              onChange={(e) =>
-                onUpdateSettings({ submissionLimit: Math.max(0, Number(e.target.value) || 0) })
-              }
-            />
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
-              Deduplicate by field
-            </label>
-            <select
-              className="doc-field-box"
-              value={settings.uniqueSubmissionKey || ''}
-              onChange={(e) => onUpdateSettings({ uniqueSubmissionKey: e.target.value })}
-            >
-              <option value="">Allow multiple submissions</option>
-              {questions
-                .filter((q) => q.fieldCategory === 'INPUT_FIELD')
-                .map((q) => (
-                  <option key={q.id} value={q.id}>
-                    Unique {q.title} [{q.id}]
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
-              Redirect URL on completion
-            </label>
-            <input
-              type="url"
-              className="doc-field-box"
-              placeholder="https://..."
-              value={settings.redirectOnCompletion || ''}
-              onChange={(e) => onUpdateSettings({ redirectOnCompletion: e.target.value })}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Live Petition Counter Bar */}
-      <div className="clean-section">
+    <div className="clean-view settings-view">
+      {/* Page Header */}
+      <header className="settings-page-header">
         <div>
-          <h2 className="section-heading" style={{ marginBottom: 4 }}>
-            Live petition counter
-          </h2>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
-            Show a live animated prismatic submission bar on Preview and published forms toward a desired target or infinity (♾️).
+          <h1 className="page-heading">Settings</h1>
+          <p className="settings-page-subtitle">
+            Control form availability, notifications, and optional advanced tools.
           </p>
         </div>
+        <span className={`settings-status-pill ${form.isClosed ? 'is-muted' : 'is-active'}`}>
+          <span className="settings-status-dot" aria-hidden="true" />
+          {form.isClosed ? 'Closed' : 'Accepting responses'}
+        </span>
+      </header>
 
-        <div className="embed-toggle-row">
-          <label className="zen-switch-label">
+      {/* Basic Settings */}
+      <section className="settings-group" aria-labelledby="settings-basic-heading">
+        <div className="settings-group-header">
+          <h2 id="settings-basic-heading" className="settings-group-title">
+            Basic settings
+          </h2>
+        </div>
+
+        {/* General Card */}
+        <div className="settings-card">
+          <div className="settings-card-section-label">General</div>
+
+          <label className="settings-toggle-row">
+            <span className="settings-toggle-copy">
+              <span className="settings-toggle-title">Close form to new submissions</span>
+              <span className="settings-toggle-desc">
+                Pause incoming responses while keeping your form link and existing entries intact.
+              </span>
+            </span>
             <input
               type="checkbox"
               role="switch"
-              name="petitionModeEnabled"
               className="zen-switch-input"
-              checked={petitionEnabled}
-              onChange={(e) => onUpdateSettings({ petitionModeEnabled: e.target.checked })}
+              checked={Boolean(form.isClosed)}
+              onChange={(e) => onToggleClosed(e.target.checked)}
             />
-            <span className="zen-switch-text">Enable live petition counter bar</span>
           </label>
-          <span className="inline-status" style={{ color: 'var(--fg-muted)' }}>
-            {petitionEnabled
-              ? petitionIsInfinity
-                ? 'Active · open-ended toward ♾️'
-                : `Active · target ${petitionGoalNum.toLocaleString()}`
-              : 'Off · submission count stays private'}
-          </span>
-        </div>
 
-        {petitionEnabled && (
-          <div className="petition-settings-panel">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Target mode</span>
-              <div className="petition-mode-segment" role="group" aria-label="Petition goal mode">
-                <button
-                  type="button"
-                  className={`petition-mode-btn${!petitionIsInfinity ? ' active' : ''}`}
-                  aria-pressed={!petitionIsInfinity}
-                  onClick={() => {
-                    const nextGoal = Math.max(1, lastFinitePetitionGoal || 100);
-                    onUpdateSettings({ petitionGoal: nextGoal });
-                  }}
-                >
-                  Desired amount
-                </button>
-                <button
-                  type="button"
-                  className={`petition-mode-btn${petitionIsInfinity ? ' active' : ''}`}
-                  aria-pressed={petitionIsInfinity}
-                  onClick={() => {
-                    if (petitionGoalNum > 0) setLastFinitePetitionGoal(petitionGoalNum);
-                    onUpdateSettings({ petitionGoal: 0 });
-                  }}
-                >
-                  <span aria-hidden="true">♾️</span> Infinity
-                </button>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-              {!petitionIsInfinity ? (
-                <div>
-                  <label
-                    htmlFor="petition-goal-input"
-                    style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}
-                  >
-                    Desired target amount
-                  </label>
-                  <input
-                    id="petition-goal-input"
-                    type="number"
-                    min={1}
-                    max={PETITION_MAX_GOAL}
-                    className="doc-field-box tabular-nums"
-                    value={petitionGoalDraft}
-                    onChange={(e) => {
-                      const rawStr = e.target.value;
-                      setPetitionGoalDraft(rawStr);
-                      if (rawStr.trim() === '') return;
-                      const parsed = Math.floor(Number(rawStr));
-                      if (Number.isFinite(parsed) && parsed >= 1) {
-                        const nextGoal = Math.min(PETITION_MAX_GOAL, parsed);
-                        setLastFinitePetitionGoal(nextGoal);
-                        onUpdateSettings({ petitionGoal: nextGoal });
-                      }
-                    }}
-                    onBlur={() => {
-                      const parsed = Math.floor(Number(petitionGoalDraft));
-                      const fallback = Math.max(1, lastFinitePetitionGoal || 100);
-                      const nextGoal =
-                        Number.isFinite(parsed) && parsed >= 1
-                          ? Math.min(PETITION_MAX_GOAL, parsed)
-                          : fallback;
-                      setLastFinitePetitionGoal(nextGoal);
-                      setPetitionGoalDraft(String(nextGoal));
-                      if (nextGoal !== petitionGoalNum) {
-                        onUpdateSettings({ petitionGoal: nextGoal });
-                      }
-                    }}
-                  />
-                  <div className="petition-preset-row" aria-label="Quick goal presets">
-                    {[100, 500, 1000, 5000, 10000].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        className={`petition-preset-chip${petitionGoalNum === preset ? ' active' : ''}`}
-                        onClick={() => {
-                          setLastFinitePetitionGoal(preset);
-                          setPetitionGoalDraft(String(preset));
-                          onUpdateSettings({ petitionGoal: preset });
-                        }}
-                      >
-                        {preset.toLocaleString()}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Open-ended target</span>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
-                    Displays a continuous animated prismatic bar counting live toward ♾️ with no cap.
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor="petition-label-input"
-                  style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}
-                >
-                  Counter label
-                </label>
-                <input
-                  id="petition-label-input"
-                  type="text"
-                  maxLength={32}
-                  className="doc-field-box"
-                  placeholder="signatures"
-                  value={settings.petitionLabel ?? 'signatures'}
-                  onChange={(e) => onUpdateSettings({ petitionLabel: e.target.value.slice(0, 32) })}
-                />
-                <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--fg-muted)' }}>
-                  Shown beside the counter (e.g. signatures, supporters, pledges).
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-muted)' }}>
-                Bar preview
-              </span>
-              <PetitionCounterBar
-                count={submissionCount}
-                settings={settings}
-                isPreviewMode
-                compact
+          <div className="settings-field-grid">
+            <div className="settings-field">
+              <label htmlFor="settings-submit-label" className="settings-field-label">
+                Submit button label
+              </label>
+              <input
+                id="settings-submit-label"
+                type="text"
+                className="doc-field-box"
+                value={settings.submitButtonLabel || 'Submit'}
+                onChange={(e) => onUpdateSettings({ submitButtonLabel: e.target.value })}
               />
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* Signed Webhooks */}
-      <div className="clean-section">
-        <div>
-          <h2 className="section-heading" style={{ marginBottom: 4 }}>Signed webhooks</h2>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)' }}>
-            Dispatches <code className="kbd-hint">FORM_RESPONSE</code> payloads signed with{' '}
-            <code className="kbd-hint">X-Isiform-Signature</code> (HMAC-SHA256).
-          </p>
+            <div className="settings-field">
+              <label htmlFor="settings-submission-limit" className="settings-field-label">
+                Response limit
+              </label>
+              <input
+                id="settings-submission-limit"
+                type="number"
+                min={0}
+                className="doc-field-box tabular-nums"
+                value={settings.submissionLimit ?? 0}
+                onChange={(e) =>
+                  onUpdateSettings({ submissionLimit: Math.max(0, Number(e.target.value) || 0) })
+                }
+              />
+              <span className="settings-field-hint">Set to 0 for unlimited responses.</span>
+            </div>
+          </div>
         </div>
 
-        <form onSubmit={handleAddWebhook} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <input
-            type="url"
-            required
-            aria-label="Webhook URL"
-            className="doc-field-box"
-            style={{ flex: '1 1 240px', maxWidth: 360 }}
-            placeholder="https://hooks.example.com/isiform"
-            value={whUrl}
-            onChange={(e) => setWhUrl(e.target.value)}
-          />
-          <input
-            type="text"
-            aria-label="Webhook label"
-            className="doc-field-box"
-            style={{ flex: '1 1 160px', maxWidth: 220 }}
-            placeholder="Label (optional)"
-            value={whDesc}
-            onChange={(e) => setWhDesc(e.target.value)}
-          />
-          <button type="submit" className="btn btn-outline">
-            <Plus size={14} /> Add webhook
+        {/* Notifications & Receipts Card */}
+        <div className="settings-card">
+          <div className="settings-card-section-label">Notifications &amp; receipts</div>
+
+          <div className="settings-toggle-list">
+            <label className="settings-toggle-row">
+              <span className="settings-toggle-copy">
+                <span className="settings-toggle-title">Email me when a new response arrives</span>
+                <span className="settings-toggle-desc">
+                  {ownerEmail
+                    ? `Sends instant alerts to ${ownerEmail}.`
+                    : 'Uses your sign-in email address.'}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                name="notifyOwnerByEmail"
+                className="zen-switch-input"
+                checked={Boolean(settings.notifyOwnerByEmail)}
+                onChange={(e) =>
+                  onToggleOwnerEmailNotifications
+                    ? onToggleOwnerEmailNotifications(e.target.checked)
+                    : onUpdateSettings({ notifyOwnerByEmail: e.target.checked })
+                }
+              />
+            </label>
+
+            {onToggleBrowserNotifications && notificationPermission !== 'unsupported' && (
+              <label className="settings-toggle-row">
+                <span className="settings-toggle-copy">
+                  <span className="settings-toggle-title">Browser notifications</span>
+                  <span className="settings-toggle-desc">
+                    {notificationPermission === 'denied'
+                      ? 'Blocked in your browser settings.'
+                      : 'Show a desktop alert whenever someone submits this form.'}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="zen-switch-input"
+                  checked={Boolean(browserNotificationsEnabled && notificationPermission === 'granted')}
+                  onChange={() => onToggleBrowserNotifications()}
+                />
+              </label>
+            )}
+
+            <label className="settings-toggle-row">
+              <span className="settings-toggle-copy">
+                <span className="settings-toggle-title">Submission receipt &amp; Reference ID</span>
+                <span className="settings-toggle-desc">
+                  Show an official confirmation receipt and Reference ID after completion.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="zen-switch-input"
+                checked={settings.enableReceipt !== false}
+                onChange={(e) => onUpdateSettings({ enableReceipt: e.target.checked })}
+              />
+            </label>
+
+            <label className="settings-toggle-row">
+              <span className="settings-toggle-copy">
+                <span className="settings-toggle-title">Auto-email copy to respondent</span>
+                <span className="settings-toggle-desc">
+                  {settings.e2eeEnabled
+                    ? 'Off by default in E2EE mode so respondent emails stay inside encrypted storage.'
+                    : 'Automatically send an HTML summary when an email field is filled.'}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                name="autoEmailReceipt"
+                className="zen-switch-input"
+                checked={
+                  settings.e2eeEnabled
+                    ? settings.autoEmailReceipt === true
+                    : settings.autoEmailReceipt !== false
+                }
+                onChange={(e) => onUpdateSettings({ autoEmailReceipt: e.target.checked })}
+              />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* Advanced Settings (Collapsed by Default) */}
+      <section className="settings-group" aria-labelledby="settings-advanced-heading">
+        <div className="settings-group-header">
+          <div>
+            <h2 id="settings-advanced-heading" className="settings-group-title">
+              Advanced settings
+            </h2>
+            <p className="settings-group-subtitle">
+              Optional security, routing, campaign, and developer integrations.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs"
+            onClick={toggleAllAdvanced}
+          >
+            {anyAdvancedOpen ? 'Collapse all' : 'Expand all'}
           </button>
-        </form>
+        </div>
 
-        {testNotice && <div style={{ fontSize: 13, color: 'var(--fg-secondary)' }}>{testNotice}</div>}
+        <div className="settings-disclosure-stack">
+          {/* 1. Submission Rules & Routing */}
+          <details
+            className="settings-disclosure"
+            open={openSections.routing}
+            onToggle={handleSectionToggle('routing')}
+          >
+            <summary className="settings-disclosure-summary">
+              <span className="settings-disclosure-icon" aria-hidden="true">
+                <SlidersHorizontal size={15} />
+              </span>
+              <span className="settings-disclosure-meta">
+                <span className="settings-disclosure-title">Submission rules &amp; routing</span>
+                <span className="settings-disclosure-desc">
+                  Completion redirect, field deduplication, and public status tracker
+                </span>
+              </span>
+              <span className="settings-disclosure-trailing">
+                <span
+                  className={`settings-status-pill ${
+                    activeRoutingCustomizations > 0 ? 'is-active' : 'is-muted'
+                  }`}
+                >
+                  {activeRoutingCustomizations > 0
+                    ? `${activeRoutingCustomizations} custom`
+                    : 'Default'}
+                </span>
+                <span className="settings-disclosure-chevron" aria-hidden="true">
+                  <ChevronDown size={16} />
+                </span>
+              </span>
+            </summary>
 
-        {webhooks.length > 0 && (
-          <div className="clean-table-wrap">
-            <table className="clean-table">
-              <thead>
-                <tr>
-                  <th>Endpoint</th>
-                  <th>Signing ID</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {webhooks.map((wh) => (
-                  <tr key={wh.id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{wh.description}</div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--fg-muted)' }}>
-                        {wh.url}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="kbd-hint">{wh.signingLabel}</span>
-                    </td>
-                    <td>
-                      <span className={`inline-status tabular-nums ${wh.lastDeliveryStatus === 'delivered' ? 'live' : ''}`}>
-                        {wh.lastDeliveryStatus || 'idle'} · {wh.deliveryCount || 0}
-                      </span>
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-xs"
-                          disabled={testingId === wh.id}
-                          onClick={async () => {
-                            setTestingId(wh.id);
-                            setTestNotice('');
-                            try {
-                              const r = await onTestWebhook(wh.id);
-                              setTestNotice(`Test ping: ${r.deliveryStatus} (HTTP ${r.statusCode || 'net'})`);
-                            } catch (err) {
-                              setTestNotice(err?.message || 'Ping failed');
-                            } finally {
-                              setTestingId('');
+            <div className="settings-disclosure-body">
+              <div className="settings-field-grid">
+                <div className="settings-field">
+                  <label htmlFor="settings-dedupe-field" className="settings-field-label">
+                    Deduplicate by field
+                  </label>
+                  <select
+                    id="settings-dedupe-field"
+                    className="doc-field-box"
+                    value={settings.uniqueSubmissionKey || ''}
+                    onChange={(e) => onUpdateSettings({ uniqueSubmissionKey: e.target.value })}
+                  >
+                    <option value="">Allow multiple submissions</option>
+                    {questions
+                      .filter((q) => q.fieldCategory === 'INPUT_FIELD')
+                      .map((q) => (
+                        <option key={q.id} value={q.id}>
+                          Unique {q.title} [{q.id}]
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="settings-field">
+                  <label htmlFor="settings-redirect-url" className="settings-field-label">
+                    Redirect URL on completion
+                  </label>
+                  <input
+                    id="settings-redirect-url"
+                    type="url"
+                    className="doc-field-box"
+                    placeholder="https://..."
+                    value={settings.redirectOnCompletion || ''}
+                    onChange={(e) => onUpdateSettings({ redirectOnCompletion: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <label className="settings-toggle-row settings-toggle-row--bordered">
+                <span className="settings-toggle-copy">
+                  <span className="settings-toggle-title">Public status tracker page</span>
+                  <span className="settings-toggle-desc">
+                    Let respondents check live submission status via <code className="kbd-hint">/track/sub_...</code>.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  name="enableStatusTracker"
+                  className="zen-switch-input"
+                  checked={settings.enableStatusTracker !== false}
+                  onChange={(e) => onUpdateSettings({ enableStatusTracker: e.target.checked })}
+                />
+              </label>
+            </div>
+          </details>
+
+          {/* 2. End-to-End Encrypted Storage Mode */}
+          <details
+            ref={e2eeSectionRef}
+            className="settings-disclosure"
+            open={openSections.e2ee}
+            onToggle={handleSectionToggle('e2ee')}
+          >
+            <summary className="settings-disclosure-summary">
+              <span className="settings-disclosure-icon" aria-hidden="true">
+                <KeyRound size={15} />
+              </span>
+              <span className="settings-disclosure-meta">
+                <span className="settings-disclosure-title">End-to-End Encryption</span>
+                <span className="settings-disclosure-desc">
+                  Zero-knowledge browser encryption (ECDH P-256 + AES-256-GCM)
+                </span>
+              </span>
+              <span className="settings-disclosure-trailing">
+                <span className={`settings-status-pill ${settings.e2eeEnabled ? 'is-active' : 'is-muted'}`}>
+                  {settings.e2eeEnabled ? 'Active' : 'Off'}
+                </span>
+                <span className="settings-disclosure-chevron" aria-hidden="true">
+                  <ChevronDown size={16} />
+                </span>
+              </span>
+            </summary>
+
+            <div className="settings-disclosure-body">
+              <div className="settings-inline-action">
+                <p className="settings-body-text">
+                  Respondent browsers encrypt answers and file attachments locally (ECDH P-256 + per-file AES-256-GCM) before submission. Uploaded files are stored anonymously as <code className="kbd-hint">.enc</code> blobs, and only your downloaded secret key can decrypt responses and files.
+                </p>
+
+                {settings.e2eeEnabled ? (
+                  <button type="button" className="btn btn-outline" onClick={disableE2eeMode}>
+                    Disable E2EE
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-primary" onClick={enableE2eeMode}>
+                    <Lock size={14} /> Enable E2EE &amp; download key
+                  </button>
+                )}
+              </div>
+
+              {generatedSecretKey && (
+                <div className="receipt-box">
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>
+                    Save your secret key — we never store a copy on the server:
+                  </div>
+                  <code
+                    style={{
+                      display: 'block',
+                      wordBreak: 'break-all',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 12.5,
+                      padding: 12,
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-xs)',
+                    }}
+                  >
+                    {generatedSecretKey}
+                  </code>
+                </div>
+              )}
+            </div>
+          </details>
+
+          {/* 3. Live Petition Counter Bar */}
+          <details
+            className="settings-disclosure"
+            open={openSections.petition}
+            onToggle={handleSectionToggle('petition')}
+          >
+            <summary className="settings-disclosure-summary">
+              <span className="settings-disclosure-icon" aria-hidden="true">
+                <Users size={15} />
+              </span>
+              <span className="settings-disclosure-meta">
+                <span className="settings-disclosure-title">Live petition counter</span>
+                <span className="settings-disclosure-desc">
+                  Animated public submission bar toward a target or infinity
+                </span>
+              </span>
+              <span className="settings-disclosure-trailing">
+                <span className={`settings-status-pill tabular-nums ${petitionEnabled ? 'is-active' : 'is-muted'}`}>
+                  {petitionEnabled
+                    ? petitionIsInfinity
+                      ? 'Open · ♾️'
+                      : `Target ${petitionGoalNum.toLocaleString()}`
+                    : 'Off'}
+                </span>
+                <span className="settings-disclosure-chevron" aria-hidden="true">
+                  <ChevronDown size={16} />
+                </span>
+              </span>
+            </summary>
+
+            <div className="settings-disclosure-body">
+              <label className="settings-toggle-row">
+                <span className="settings-toggle-copy">
+                  <span className="settings-toggle-title">Enable live petition counter bar</span>
+                  <span className="settings-toggle-desc">
+                    {petitionEnabled
+                      ? petitionIsInfinity
+                        ? 'Active · open-ended toward ♾️'
+                        : `Active · target ${petitionGoalNum.toLocaleString()}`
+                      : 'Off · submission count stays private'}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  name="petitionModeEnabled"
+                  className="zen-switch-input"
+                  checked={petitionEnabled}
+                  onChange={(e) => onUpdateSettings({ petitionModeEnabled: e.target.checked })}
+                />
+              </label>
+
+              {petitionEnabled && (
+                <div className="petition-settings-panel">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <span className="settings-field-label">Target mode</span>
+                    <div className="petition-mode-segment" role="group" aria-label="Petition goal mode">
+                      <button
+                        type="button"
+                        className={`petition-mode-btn${!petitionIsInfinity ? ' active' : ''}`}
+                        aria-pressed={!petitionIsInfinity}
+                        onClick={() => {
+                          const nextGoal = Math.max(1, lastFinitePetitionGoal || 100);
+                          onUpdateSettings({ petitionGoal: nextGoal });
+                        }}
+                      >
+                        Desired amount
+                      </button>
+                      <button
+                        type="button"
+                        className={`petition-mode-btn${petitionIsInfinity ? ' active' : ''}`}
+                        aria-pressed={petitionIsInfinity}
+                        onClick={() => {
+                          if (petitionGoalNum > 0) setLastFinitePetitionGoal(petitionGoalNum);
+                          onUpdateSettings({ petitionGoal: 0 });
+                        }}
+                      >
+                        <span aria-hidden="true">♾️</span> Infinity
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="settings-field-grid">
+                    {!petitionIsInfinity ? (
+                      <div className="settings-field">
+                        <label htmlFor="petition-goal-input" className="settings-field-label">
+                          Desired target amount
+                        </label>
+                        <input
+                          id="petition-goal-input"
+                          type="number"
+                          min={1}
+                          max={PETITION_MAX_GOAL}
+                          className="doc-field-box tabular-nums"
+                          value={petitionGoalDraft}
+                          onChange={(e) => {
+                            const rawStr = e.target.value;
+                            setPetitionGoalDraft(rawStr);
+                            if (rawStr.trim() === '') return;
+                            const parsed = Math.floor(Number(rawStr));
+                            if (Number.isFinite(parsed) && parsed >= 1) {
+                              const nextGoal = Math.min(PETITION_MAX_GOAL, parsed);
+                              setLastFinitePetitionGoal(nextGoal);
+                              onUpdateSettings({ petitionGoal: nextGoal });
                             }
                           }}
-                        >
-                          <Send size={11} /> Test
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => onToggleWebhook(wh.id, !wh.isActive)}
-                        >
-                          {wh.isActive ? 'Pause' : 'Resume'}
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => onDeleteWebhook(wh.id)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                          onBlur={() => {
+                            const parsed = Math.floor(Number(petitionGoalDraft));
+                            const fallback = Math.max(1, lastFinitePetitionGoal || 100);
+                            const nextGoal =
+                              Number.isFinite(parsed) && parsed >= 1
+                                ? Math.min(PETITION_MAX_GOAL, parsed)
+                                : fallback;
+                            setLastFinitePetitionGoal(nextGoal);
+                            setPetitionGoalDraft(String(nextGoal));
+                            if (nextGoal !== petitionGoalNum) {
+                              onUpdateSettings({ petitionGoal: nextGoal });
+                            }
+                          }}
+                        />
+                        <div className="petition-preset-row" aria-label="Quick goal presets">
+                          {[100, 500, 1000, 5000, 10000].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              className={`petition-preset-chip${petitionGoalNum === preset ? ' active' : ''}`}
+                              onClick={() => {
+                                setLastFinitePetitionGoal(preset);
+                                setPetitionGoalDraft(String(preset));
+                                onUpdateSettings({ petitionGoal: preset });
+                              }}
+                            >
+                              {preset.toLocaleString()}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
+                        <span className="settings-field-label">Open-ended target</span>
+                        <p className="settings-body-text">
+                          Displays a continuous animated prismatic bar counting live toward ♾️ with no cap.
+                        </p>
+                      </div>
+                    )}
 
-      <AiPluginPanel form={form} getIdToken={getIdToken} />
+                    <div className="settings-field">
+                      <label htmlFor="petition-label-input" className="settings-field-label">
+                        Counter label
+                      </label>
+                      <input
+                        id="petition-label-input"
+                        type="text"
+                        maxLength={32}
+                        className="doc-field-box"
+                        placeholder="signatures"
+                        value={settings.petitionLabel ?? 'signatures'}
+                        onChange={(e) => onUpdateSettings({ petitionLabel: e.target.value.slice(0, 32) })}
+                      />
+                      <span className="settings-field-hint">
+                        Shown beside the counter (e.g. signatures, supporters, pledges).
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-muted)' }}>
+                      Bar preview
+                    </span>
+                    <PetitionCounterBar
+                      count={submissionCount}
+                      settings={settings}
+                      isPreviewMode
+                      compact
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
+
+          {/* 4. Signed Webhooks */}
+          <details
+            className="settings-disclosure"
+            open={openSections.webhooks}
+            onToggle={handleSectionToggle('webhooks')}
+          >
+            <summary className="settings-disclosure-summary">
+              <span className="settings-disclosure-icon" aria-hidden="true">
+                <Send size={15} />
+              </span>
+              <span className="settings-disclosure-meta">
+                <span className="settings-disclosure-title">Signed webhooks</span>
+                <span className="settings-disclosure-desc">
+                  Dispatch HMAC-SHA256 signed FORM_RESPONSE payloads on submit
+                </span>
+              </span>
+              <span className="settings-disclosure-trailing">
+                <span
+                  className={`settings-status-pill tabular-nums ${
+                    activeWebhookCount > 0 ? 'is-active' : 'is-muted'
+                  }`}
+                >
+                  {webhooks.length === 0
+                    ? 'None'
+                    : activeWebhookCount === webhooks.length
+                      ? `${webhooks.length} active`
+                      : `${activeWebhookCount}/${webhooks.length} active`}
+                </span>
+                <span className="settings-disclosure-chevron" aria-hidden="true">
+                  <ChevronDown size={16} />
+                </span>
+              </span>
+            </summary>
+
+            <div className="settings-disclosure-body">
+              <p className="settings-body-text">
+                Dispatches <code className="kbd-hint">FORM_RESPONSE</code> payloads signed with{' '}
+                <code className="kbd-hint">X-Isiform-Signature</code> (HMAC-SHA256).
+              </p>
+
+              <form onSubmit={handleAddWebhook} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <input
+                  type="url"
+                  required
+                  aria-label="Webhook URL"
+                  className="doc-field-box"
+                  style={{ flex: '1 1 240px', maxWidth: 360 }}
+                  placeholder="https://hooks.example.com/isiform"
+                  value={whUrl}
+                  onChange={(e) => setWhUrl(e.target.value)}
+                />
+                <input
+                  type="text"
+                  aria-label="Webhook label"
+                  className="doc-field-box"
+                  style={{ flex: '1 1 160px', maxWidth: 220 }}
+                  placeholder="Label (optional)"
+                  value={whDesc}
+                  onChange={(e) => setWhDesc(e.target.value)}
+                />
+                <button type="submit" className="btn btn-outline">
+                  <Plus size={14} /> Add webhook
+                </button>
+              </form>
+
+              {testNotice && <div style={{ fontSize: 13, color: 'var(--fg-secondary)' }}>{testNotice}</div>}
+
+              {webhooks.length > 0 && (
+                <div className="clean-table-wrap">
+                  <table className="clean-table">
+                    <thead>
+                      <tr>
+                        <th>Endpoint</th>
+                        <th>Signing ID</th>
+                        <th>Status</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {webhooks.map((wh) => (
+                        <tr key={wh.id}>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{wh.description}</div>
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--fg-muted)' }}>
+                              {wh.url}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="kbd-hint">{wh.signingLabel}</span>
+                          </td>
+                          <td>
+                            <span className={`inline-status tabular-nums ${wh.lastDeliveryStatus === 'delivered' ? 'live' : ''}`}>
+                              {wh.lastDeliveryStatus || 'idle'} · {wh.deliveryCount || 0}
+                            </span>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-xs"
+                                disabled={testingId === wh.id}
+                                onClick={async () => {
+                                  setTestingId(wh.id);
+                                  setTestNotice('');
+                                  try {
+                                    const r = await onTestWebhook(wh.id);
+                                    setTestNotice(`Test ping: ${r.deliveryStatus} (HTTP ${r.statusCode || 'net'})`);
+                                  } catch (err) {
+                                    setTestNotice(err?.message || 'Ping failed');
+                                  } finally {
+                                    setTestingId('');
+                                  }
+                                }}
+                              >
+                                <Send size={11} /> Test
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs"
+                                onClick={() => onToggleWebhook(wh.id, !wh.isActive)}
+                              >
+                                {wh.isActive ? 'Pause' : 'Resume'}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => onDeleteWebhook(wh.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </details>
+
+          {/* 5. AI Assistant */}
+          <details
+            className="settings-disclosure"
+            open={openSections.ai}
+            onToggle={handleSectionToggle('ai')}
+          >
+            <summary className="settings-disclosure-summary">
+              <span className="settings-disclosure-icon" aria-hidden="true">
+                <Sparkles size={15} />
+              </span>
+              <span className="settings-disclosure-meta">
+                <span className="settings-disclosure-title">AI Assistant</span>
+                <span className="settings-disclosure-desc">
+                  Connect Google Gemini or MCP clients to write and publish forms
+                </span>
+              </span>
+              <span className="settings-disclosure-trailing">
+                <span className={`settings-status-pill tabular-nums ${aiConnectedCount > 0 ? 'is-active' : 'is-muted'}`}>
+                  {aiConnectedCount > 0 ? `${aiConnectedCount} connected` : 'Not connected'}
+                </span>
+                <span className="settings-disclosure-chevron" aria-hidden="true">
+                  <ChevronDown size={16} />
+                </span>
+              </span>
+            </summary>
+
+            <div className="settings-disclosure-body">
+              <AiPluginPanel
+                form={form}
+                getIdToken={getIdToken}
+                embedded
+                onConnectedCountChange={setAiConnectedCount}
+              />
+            </div>
+          </details>
+        </div>
+      </section>
     </div>
   );
 }
