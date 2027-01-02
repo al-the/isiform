@@ -4522,6 +4522,22 @@ html.is-transparent-embed body {
   border-color: var(--border-strong);
 }
 
+.petition-counter-card.is-live-outside {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto 18px;
+  padding: 16px 20px 14px;
+  background: transparent;
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.petition-counter-card.is-live-outside.is-pulsing {
+  background: transparent;
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
 .petition-counter-top {
   display: flex;
   align-items: center;
@@ -4820,8 +4836,8 @@ html.is-transparent-embed body {
 }
 
 .is-transparent-embed .petition-counter-card {
-  background: rgba(255, 255, 255, 0.82);
-  border-color: rgba(15, 23, 42, 0.14);
+  background: transparent;
+  border-color: rgba(15, 23, 42, 0.12);
   box-shadow: none;
 }
 
@@ -4916,6 +4932,11 @@ html.is-transparent-embed body {
   .petition-counter-card {
     padding: 15px 16px 14px;
     margin-bottom: 22px;
+  }
+
+  .petition-counter-card.is-live-outside {
+    padding: 13px 16px 12px;
+    margin-bottom: 14px;
   }
 }
 
