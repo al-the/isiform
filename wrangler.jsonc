@@ -13,5 +13,6 @@
       "binding": "ATTACHMENTS",
       "bucket_name": "isiform-attachments"
     }
-  ]
+  ],
+  "previews": {}
 }
