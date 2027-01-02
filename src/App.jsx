@@ -56,6 +56,7 @@ import LandingPage from './components/LandingPage.jsx';
 import RoadmapPage from './components/RoadmapPage.jsx';
 import OAuthConsentPage from './components/OAuthConsentPage.jsx';
 import WorkspaceSidebar from './components/WorkspaceSidebar.jsx';
+import PetitionCounterBar from './components/PetitionCounterBar.jsx';
 import {
   SubmissionsPanel,
   SharePanel,
@@ -195,6 +196,7 @@ function PublicRespondentRoute({ formId }) {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [publicForm, setPublicForm] = useState(null);
+  const [liveSubmissionCount, setLiveSubmissionCount] = useState(0);
 
   const queryParams = useMemo(() => {
     const out = {};
@@ -234,6 +236,7 @@ function PublicRespondentRoute({ formId }) {
         if (!resp.ok) throw new Error(data?.error || 'Published form unavailable.');
         if (active) {
           setPublicForm(data);
+          setLiveSubmissionCount(Number(data.submissionCount || 0));
           const description =
             typeof data.description === 'string' && data.description.trim()
               ? data.description.trim()
@@ -267,6 +270,81 @@ function PublicRespondentRoute({ formId }) {
     };
   }, [formId]);
 
+  const petitionModeActive = Boolean(publicForm?.settings?.petitionModeEnabled);
+
+  // Live petition count polling (visibility-aware so background tabs do not poll)
+  useEffect(() => {
+    if (!petitionModeActive || !formId) return undefined;
+    let active = true;
+    let inFlight = false;
+
+    const refreshPetitionCount = async () => {
+      if (!active || inFlight) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const resp = await fetch(`/api/public/forms/${encodeURIComponent(formId)}/petition`, {
+          cache: 'no-store',
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!active) return;
+        if (typeof data?.submissionCount === 'number' && Number.isFinite(data.submissionCount)) {
+          setLiveSubmissionCount(Math.max(0, Math.floor(data.submissionCount)));
+        }
+        if (typeof data?.petitionGoal === 'number' || typeof data?.petitionLabel === 'string') {
+          setPublicForm((prev) => {
+            if (!prev) return prev;
+            const nextGoal =
+              typeof data.petitionGoal === 'number'
+                ? data.petitionGoal
+                : prev.settings?.petitionGoal;
+            const nextLabel =
+              typeof data.petitionLabel === 'string'
+                ? data.petitionLabel
+                : prev.settings?.petitionLabel;
+            if (
+              prev.settings?.petitionGoal === nextGoal &&
+              prev.settings?.petitionLabel === nextLabel
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                petitionGoal: nextGoal,
+                petitionLabel: nextLabel,
+              },
+            };
+          });
+        }
+      } catch {
+        // Silently ignore transient polling network errors
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const intervalId = setInterval(refreshPetitionCount, 6000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshPetitionCount();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [formId, petitionModeActive]);
+
   const handleSubmitLiveResponse = async (bodyPayload) => {
     const resp = await fetch(`/api/public/forms/${encodeURIComponent(formId)}/respond`, {
       method: 'POST',
@@ -275,6 +353,11 @@ function PublicRespondentRoute({ formId }) {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data?.error || 'Submission rejected.');
+    if (typeof data?.submissionCount === 'number' && Number.isFinite(data.submissionCount)) {
+      setLiveSubmissionCount(Math.max(0, Math.floor(data.submissionCount)));
+    } else if (petitionModeActive) {
+      setLiveSubmissionCount((prev) => prev + 1);
+    }
     return data;
   };
 
@@ -330,6 +413,13 @@ function PublicRespondentRoute({ formId }) {
       <div className={zenShellClassName}>
         <main className="zen-main porcelain-stage">
           <div className="doc-page">
+            {petitionModeActive && (
+              <PetitionCounterBar
+                count={liveSubmissionCount}
+                settings={publicForm.settings}
+                isClosed
+              />
+            )}
             <h1 className="page-heading" style={{ marginBottom: 10 }}>
               {publicForm.title}
             </h1>
@@ -363,6 +453,7 @@ function PublicRespondentRoute({ formId }) {
           blocks={publicForm.blocks}
           questions={publicForm.questions || []}
           settings={publicForm.settings}
+          submissionCount={liveSubmissionCount}
           isPreviewMode={false}
           isTransparentEmbed={isTransparentEmbed}
           initialQueryParams={queryParams}
@@ -1611,7 +1702,15 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
     [cloudWebhooks, workingForm.id]
   );
 
-  const isPersistedInList = cloudForms.some((f) => f.id === workingForm.id);
+  const activeCloudForm = useMemo(
+    () => cloudForms.find((f) => f.id === workingForm.id) || null,
+    [cloudForms, workingForm.id]
+  );
+  const isPersistedInList = Boolean(activeCloudForm);
+  const activeSubmissionCount = Math.max(
+    Number(activeCloudForm?.submissionCount ?? workingForm.submissionCount ?? 0) || 0,
+    formSubmissions.length
+  );
 
   const isPublishedSuspended = workingForm.status === 'PUBLISHED' && Boolean(workingForm.isClosed);
   const isPublishedSynced =
@@ -1843,6 +1942,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             blocks={workingForm.blocks}
             questions={workingForm.questions}
             settings={workingForm.settings}
+            submissionCount={activeSubmissionCount}
             isPreviewMode
           />
         )}
@@ -1874,6 +1974,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             settings={workingForm.settings}
             questions={workingForm.questions}
             webhooks={formWebhooks}
+            submissionCount={activeSubmissionCount}
             getIdToken={user ? getIdToken : null}
             ownerEmail={user?.email || ''}
             onUpdateSettings={handleUpdateSettings}

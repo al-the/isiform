@@ -4493,6 +4493,452 @@ html.is-transparent-embed body {
 }
 
 /* =========================================================================
+   Live Petition Counter Bar (Porcelain + Animated Prismatic Mist)
+   ========================================================================= */
+.petition-counter-card {
+  position: relative;
+  margin-bottom: 28px;
+  padding: 18px 20px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: var(--shadow-prism-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  transition:
+    box-shadow var(--dur-med) var(--ease-zen),
+    border-color var(--dur-med) var(--ease-zen);
+}
+
+.petition-counter-card.is-compact {
+  margin-bottom: 0;
+  padding: 14px 16px 13px;
+  gap: 9px;
+}
+
+.petition-counter-card.is-pulsing {
+  box-shadow: var(--shadow-prism-vivid);
+  border-color: var(--border-strong);
+}
+
+.petition-counter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.petition-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg-secondary);
+}
+
+.petition-status-pill.is-complete {
+  color: var(--success);
+}
+
+.petition-status-pill.is-closed {
+  color: var(--fg-muted);
+}
+
+.petition-preview-hint {
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.petition-live-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--prism-gradient);
+  background-size: 200% 200%;
+  flex-shrink: 0;
+  animation: petitionPrismFlow 4s linear infinite;
+}
+
+.petition-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: var(--prism-gradient);
+  opacity: 0.45;
+  animation: petitionDotPulse 2.2s var(--ease-zen) infinite;
+}
+
+.petition-status-pill.is-closed .petition-live-dot {
+  background: var(--fg-faint);
+  animation: none;
+}
+
+.petition-status-pill.is-closed .petition-live-dot::after {
+  display: none;
+}
+
+.petition-meta-tag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.petition-counter-readout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  line-height: 1.15;
+}
+
+.petition-count-value {
+  font-size: clamp(1.5rem, 3.2vw, 1.95rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--fg);
+  display: inline-block;
+  transform-origin: left bottom;
+}
+
+.petition-counter-card.is-compact .petition-count-value {
+  font-size: 1.35rem;
+}
+
+.petition-count-value.is-pulsing {
+  animation: petitionCountPop 560ms var(--ease-zen);
+}
+
+.petition-count-target {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.petition-count-slash {
+  color: var(--fg-faint);
+  user-select: none;
+}
+
+.petition-infinity-glyph {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.petition-count-unit {
+  color: var(--fg-secondary);
+}
+
+.petition-bar-shell {
+  position: relative;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.petition-bar-glow {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #ff6b9d 0%,
+    #fbbf24 20%,
+    #34d399 40%,
+    #38bdf8 60%,
+    #a78bfa 80%,
+    #ff6b9d 100%
+  );
+  background-size: 200% 100%;
+  filter: blur(9px);
+  opacity: 0.42;
+  pointer-events: none;
+  transition: width 700ms var(--ease-zen), opacity var(--dur-med) ease;
+  animation: petitionPrismFlow 5.5s linear infinite;
+}
+
+.petition-bar-glow.is-empty {
+  opacity: 0;
+}
+
+.petition-bar-glow.is-infinity {
+  opacity: 0.34;
+  animation-duration: 4.2s;
+}
+
+.petition-bar-track {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.07);
+  overflow: hidden;
+}
+
+.petition-bar-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #ff6b9d 0%,
+    #fbbf24 20%,
+    #34d399 40%,
+    #38bdf8 60%,
+    #a78bfa 80%,
+    #ff6b9d 100%
+  );
+  background-size: 200% 100%;
+  transition: width 700ms var(--ease-zen), opacity var(--dur-med) ease;
+  animation: petitionPrismFlow 5.5s linear infinite;
+  overflow: hidden;
+}
+
+.petition-bar-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.56) 48%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-120%);
+  animation: petitionBarSheen 3.2s var(--ease-zen) infinite;
+  pointer-events: none;
+}
+
+.petition-bar-fill.is-infinity {
+  animation-duration: 4.2s;
+}
+
+.petition-bar-fill.is-infinity::after {
+  width: 36%;
+  animation: petitionBarSheen 2.8s ease-in-out infinite;
+}
+
+.petition-bar-fill.is-infinity.is-idle {
+  opacity: 0.58;
+}
+
+.petition-bar-fill.is-pulsing {
+  filter: saturate(1.18) brightness(1.06);
+}
+
+.petition-bar-spark {
+  position: absolute;
+  right: 1px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px 2px rgba(255, 255, 255, 0.9);
+  transform: translateY(-50%);
+  animation: petitionSparkBreath 1.8s ease-in-out infinite;
+}
+
+.petition-counter-caption {
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  letter-spacing: -0.005em;
+}
+
+@keyframes petitionPrismFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes petitionBarSheen {
+  0% {
+    transform: translateX(-130%);
+  }
+  65%,
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@keyframes petitionDotPulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+@keyframes petitionCountPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes petitionSparkBreath {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: translateY(-50%) scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-50%) scale(1.12);
+  }
+}
+
+.is-transparent-embed .petition-counter-card {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: none;
+}
+
+/* Settings: Live Petition Goal Mode Control */
+.petition-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.petition-mode-segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  gap: 3px;
+  width: fit-content;
+}
+
+.petition-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background var(--dur-fast) var(--ease-zen),
+    color var(--dur-fast) var(--ease-zen),
+    box-shadow var(--dur-fast) var(--ease-zen);
+}
+
+.petition-mode-btn:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+
+.petition-mode-btn.active {
+  background: var(--fg);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: var(--shadow-prism-cta);
+}
+
+.petition-preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.petition-preset-chip {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-zen),
+    color var(--dur-fast) var(--ease-zen),
+    background var(--dur-fast) var(--ease-zen);
+}
+
+.petition-preset-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+
+.petition-preset-chip.active {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: #ffffff;
+}
+
+@media (max-width: 640px) {
+  .petition-counter-card {
+    padding: 15px 16px 14px;
+    margin-bottom: 22px;
+  }
+}
+
+@media (forced-colors: active) {
+  .petition-bar-track {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  .petition-bar-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .petition-bar-glow,
+  .petition-bar-fill::after,
+  .petition-bar-spark {
+    display: none;
+  }
+}
+
+/* =========================================================================
    Reduced Motion Compliance
    ========================================================================= */
 @media (prefers-reduced-motion: reduce) {

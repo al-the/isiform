@@ -2078,3 +2078,75 @@ export function buildAndVerifySubmission({
     runtime,
   };
 }
+
+export const PETITION_MAX_GOAL = 1_000_000_000;
+export const PETITION_DEFAULT_LABEL = 'signatures';
+
+export function normalizePetitionSettings(rawSettings = {}) {
+  const src = rawSettings && typeof rawSettings === 'object' ? rawSettings : {};
+  const enabled = Boolean(src.petitionModeEnabled);
+  const parsedGoal = Number(src.petitionGoal);
+  const goal =
+    Number.isFinite(parsedGoal) && parsedGoal > 0
+      ? Math.min(PETITION_MAX_GOAL, Math.floor(parsedGoal))
+      : 0;
+  const rawLabel = typeof src.petitionLabel === 'string' ? src.petitionLabel : '';
+  const cleanedLabel = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 32);
+  const label = cleanedLabel || PETITION_DEFAULT_LABEL;
+
+  return {
+    enabled,
+    goal,
+    isInfinity: goal === 0,
+    label,
+  };
+}
+
+export function computePetitionProgress(rawCount = 0, rawSettings = {}) {
+  const cfg = normalizePetitionSettings(rawSettings);
+  const parsedCount = Number(rawCount);
+  const count =
+    Number.isFinite(parsedCount) && parsedCount > 0 ? Math.floor(parsedCount) : 0;
+
+  if (cfg.isInfinity) {
+    return {
+      enabled: cfg.enabled,
+      count,
+      goal: 0,
+      isInfinity: true,
+      label: cfg.label,
+      percent: null,
+      fillPercent: 100,
+      goalReached: false,
+      remaining: null,
+      overGoalBy: 0,
+    };
+  }
+
+  const rawPercent = (count / cfg.goal) * 100;
+  const clampedPercent = Math.min(100, rawPercent);
+  const percent =
+    count === 0
+      ? 0
+      : clampedPercent < 1
+      ? Math.round(clampedPercent * 10) / 10
+      : Math.round(clampedPercent);
+  const fillPercent = count === 0 ? 0 : Math.min(100, Math.max(3, rawPercent));
+  const goalReached = count >= cfg.goal;
+  const remaining = Math.max(0, cfg.goal - count);
+  const overGoalBy = Math.max(0, count - cfg.goal);
+
+  return {
+    enabled: cfg.enabled,
+    count,
+    goal: cfg.goal,
+    isInfinity: false,
+    label: cfg.label,
+    percent,
+    fillPercent,
+    goalReached,
+    remaining,
+    overGoalBy,
+  };
+}
+
