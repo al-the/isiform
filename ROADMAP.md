@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2027-01-02 | Infra | **Unlisted Cybersecurity Overview & Dated Markdown Reports** — Added unlisted `/cybersecurity` overview and `/cybersecurity/:date` Markdown report pages backed by `docs/cybersecurity/*.md`, excluded from `public/sitemap.xml` and landing page navigation with `noindex, nofollow` headers. | @al-the, @antigravity | main |
 | 2027-01-02 | Docs | **Live Petition Guide & Visual Overview** — Updated `README.md` and `GUIDE.md` with an illustrated diagram (`docs/images/live-petition-counter.svg`) and step-by-step walkthrough covering Settings setup, desired targets vs. Infinity (`♾️`), desktop top placement, and compact mobile view. | @al-the, @antigravity | main |
 | 2027-01-02 | UI | **Borderless Live Petition Bar & Compact Mobile Header** — Removed the outer card border on live petition forms so the bar blends seamlessly above the sheet, and simplified the mobile layout into a compact two-line counter and animated prismatic bar. | @al-the, @antigravity | main |
 | 2027-01-02 | UI | **Transparent Top-Mounted Live Petition Bar** — Positioned the live petition counter bar cleanly above the form sheet with a transparent card finish on published forms while keeping the in-sheet preview layout intact. | @al-the, @antigravity | main |

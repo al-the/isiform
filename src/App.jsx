@@ -54,6 +54,7 @@ import BlockStreamEditor from './components/BlockStreamEditor.jsx';
 import RespondentRuntime from './components/RespondentRuntime.jsx';
 import LandingPage from './components/LandingPage.jsx';
 import RoadmapPage from './components/RoadmapPage.jsx';
+import CybersecurityPage from './components/CybersecurityPage.jsx';
 import OAuthConsentPage from './components/OAuthConsentPage.jsx';
 import WorkspaceSidebar from './components/WorkspaceSidebar.jsx';
 import PetitionCounterBar from './components/PetitionCounterBar.jsx';
@@ -557,6 +558,18 @@ export default function App() {
       <RoadmapPage
         onNavigateHome={() => navigateTo('/', { openEditor: false })}
         onStartDraft={() => navigateTo('/', { openEditor: true })}
+      />
+    );
+  }
+
+  const cyberDetailMatch = pathname.match(/^\/cybersecurity\/([a-zA-Z0-9_-]+)\/?$/i);
+  if (cyberDetailMatch || /^\/cybersecurity\/?$/i.test(pathname)) {
+    return (
+      <CybersecurityPage
+        reportSlug={cyberDetailMatch ? cyberDetailMatch[1] : ''}
+        onNavigateHome={() => navigateTo('/', { openEditor: false })}
+        onStartDraft={() => navigateTo('/', { openEditor: true })}
+        onNavigatePath={(next) => navigateTo(next, { openEditor: false })}
       />
     );
   }

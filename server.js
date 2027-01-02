@@ -147,6 +147,8 @@ app.set('trust proxy', 1);
 app.use((req, res, next) => {
   const isPublicRespondentRoute = req.path.startsWith('/r/');
   const isOAuthAuthorizeRoute = req.path === '/oauth/authorize';
+  const isCybersecurityRoute =
+    req.path === '/cybersecurity' || req.path.startsWith('/cybersecurity/');
   const frameAncestors = isPublicRespondentRoute
     ? '*'
     : isOAuthAuthorizeRoute
@@ -154,6 +156,9 @@ app.use((req, res, next) => {
       : "'self'";
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (isCybersecurityRoute) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
   res.setHeader(
     'Referrer-Policy',
     isOAuthAuthorizeRoute ? 'no-referrer' : 'strict-origin-when-cross-origin'
