@@ -412,14 +412,15 @@ function PublicRespondentRoute({ formId }) {
     return (
       <div className={zenShellClassName}>
         <main className="zen-main porcelain-stage">
+          {petitionModeActive && (
+            <PetitionCounterBar
+              count={liveSubmissionCount}
+              settings={publicForm.settings}
+              isClosed
+              isOutsideForm
+            />
+          )}
           <div className="doc-page">
-            {petitionModeActive && (
-              <PetitionCounterBar
-                count={liveSubmissionCount}
-                settings={publicForm.settings}
-                isClosed
-              />
-            )}
             <h1 className="page-heading" style={{ marginBottom: 10 }}>
               {publicForm.title}
             </h1>

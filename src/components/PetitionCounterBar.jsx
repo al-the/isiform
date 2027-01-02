@@ -16,6 +16,7 @@ export default function PetitionCounterBar({
   isPreviewMode = false,
   isClosed = false,
   compact = false,
+  isOutsideForm = false,
 }) {
   const progress = useMemo(
     () => computePetitionProgress(count, settings),
@@ -108,7 +109,7 @@ export default function PetitionCounterBar({
 
   return (
     <section
-      className={`petition-counter-card${compact ? ' is-compact' : ''}${isPulsing ? ' is-pulsing' : ''}`}
+      className={`petition-counter-card${compact ? ' is-compact' : ''}${isOutsideForm ? ' is-live-outside' : ''}${isPulsing ? ' is-pulsing' : ''}`}
       aria-label="Live petition submission counter"
     >
       <div className="petition-counter-top">

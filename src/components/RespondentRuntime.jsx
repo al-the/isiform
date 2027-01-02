@@ -1486,12 +1486,19 @@ export default function RespondentRuntime({
         className={`porcelain-stage${transparentMode ? ' is-transparent-embed' : ''}`}
         style={accentStyle}
       >
+        {!isPreviewMode && settings?.petitionModeEnabled && (
+          <PetitionCounterBar
+            count={displayedSubmissionCount}
+            settings={settings}
+            isOutsideForm
+          />
+        )}
         <div className="doc-page">
-          {settings?.petitionModeEnabled && (
+          {isPreviewMode && settings?.petitionModeEnabled && (
             <PetitionCounterBar
               count={displayedSubmissionCount}
               settings={settings}
-              isPreviewMode={isPreviewMode}
+              isPreviewMode
             />
           )}
 
@@ -1623,6 +1630,13 @@ export default function RespondentRuntime({
       )}
 
       <div className="porcelain-stage">
+        {!isPreviewMode && settings?.petitionModeEnabled && (
+          <PetitionCounterBar
+            count={displayedSubmissionCount}
+            settings={settings}
+            isOutsideForm
+          />
+        )}
         <div className="doc-page">
           {/* Minimalist Preview Bar (only in Studio Preview tab) */}
           {isPreviewMode && (
@@ -1665,11 +1679,11 @@ export default function RespondentRuntime({
             </div>
           )}
 
-          {settings?.petitionModeEnabled && (
+          {isPreviewMode && settings?.petitionModeEnabled && (
             <PetitionCounterBar
               count={displayedSubmissionCount}
               settings={settings}
-              isPreviewMode={isPreviewMode}
+              isPreviewMode
             />
           )}
 
