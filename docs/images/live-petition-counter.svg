@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 430" width="920" height="430" role="img" aria-label="isiform Live Petition Counter Bar: Settings configuration, desktop live form, infinity mode, and compact mobile view">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Inter", "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+    <linearGradient id="prismBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff6b9d"/>
+      <stop offset="25%" stop-color="#fbbf24"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="75%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="prismAmbient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff6b9d" stop-opacity="0.16"/>
+      <stop offset="25%" stop-color="#fbbf24" stop-opacity="0.12"/>
+      <stop offset="50%" stop-color="#34d399" stop-opacity="0.12"/>
+      <stop offset="75%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="barSheen" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f172a"/>
+    </marker>
+    <filter id="cardSh" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="5" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <filter id="prismGlow" x="-15%" y="-80%" width="130%" height="260%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="ambientBlur" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Porcelain Canvas -->
+  <rect width="920" height="430" rx="16" fill="#fbfcfd" stroke="#e2e8f0"/>
+  <ellipse cx="460" cy="24" rx="340" ry="38" fill="url(#prismAmbient)" filter="url(#ambientBlur)"/>
+
+  <!-- Header -->
+  <text x="32" y="38" class="font" font-size="16" font-weight="700" fill="#0f172a">Live Petition Counter Bar</text>
+  <text x="32" y="57" class="font" font-size="12" fill="#64748b">Enable in Settings to show respondents a live animated prismatic counter toward a desired target or Infinity (♾️).</text>
+
+  <!-- ==================== LEFT: STEP 1 SETTINGS ==================== -->
+  <g filter="url(#cardSh)">
+    <rect x="32" y="80" width="320" height="318" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  </g>
+  <circle cx="56" cy="105" r="12" fill="#0f172a"/>
+  <text x="56" y="109" class="font" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="76" y="109" class="font" font-size="13" font-weight="700" fill="#0f172a">Settings → Live petition counter</text>
+
+  <!-- Switch Row -->
+  <rect x="48" y="128" width="34" height="20" rx="10" fill="#0f172a"/>
+  <circle cx="72" cy="138" r="7" fill="#ffffff"/>
+  <text x="90" y="142" class="font" font-size="11.5" font-weight="600" fill="#0f172a">Enable live petition counter bar</text>
+
+  <!-- Inner Settings Panel -->
+  <rect x="48" y="160" width="288" height="198" rx="10" fill="#fbfcfd" stroke="#e2e8f0"/>
+
+  <!-- Target Mode Segmented Toggle -->
+  <text x="62" y="180" class="font" font-size="10.5" font-weight="600" fill="#475569">Target mode</text>
+  <rect x="62" y="188" width="206" height="28" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+  <rect x="65" y="191" width="112" height="22" rx="6" fill="#0f172a"/>
+  <text x="121" y="206" class="font" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Desired amount</text>
+  <text x="220" y="206" class="font" font-size="11" font-weight="500" fill="#475569" text-anchor="middle">♾️ Infinity</text>
+
+  <!-- Desired Target Input + Presets -->
+  <text x="62" y="236" class="font" font-size="10.5" font-weight="600" fill="#475569">Desired target amount</text>
+  <rect x="62" y="243" width="126" height="28" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="72" y="261" class="mono" font-size="12" font-weight="600" fill="#0f172a">500</text>
+
+  <!-- Counter Label Input -->
+  <text x="198" y="236" class="font" font-size="10.5" font-weight="600" fill="#475569">Counter label</text>
+  <rect x="198" y="243" width="124" height="28" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="208" y="261" class="font" font-size="11.5" fill="#0f172a">signatures</text>
+
+  <!-- Preset Chips -->
+  <rect x="62" y="279" width="38" height="19" rx="9.5" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="81" y="292" class="mono" font-size="9.5" fill="#475569" text-anchor="middle">100</text>
+  <rect x="105" y="279" width="38" height="19" rx="9.5" fill="#0f172a"/>
+  <text x="124" y="292" class="mono" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">500</text>
+  <rect x="148" y="279" width="44" height="19" rx="9.5" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="170" y="292" class="mono" font-size="9.5" fill="#475569" text-anchor="middle">1,000</text>
+  <rect x="197" y="279" width="44" height="19" rx="9.5" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="219" y="292" class="mono" font-size="9.5" fill="#475569" text-anchor="middle">5,000</text>
+
+  <!-- Compact Preview Strip inside Settings -->
+  <text x="62" y="317" class="font" font-size="10" font-weight="600" fill="#64748b">Live preview inside Settings &amp; Preview (+1 sign test)</text>
+  <rect x="62" y="325" width="260" height="8" rx="4" fill="#f1f5f9"/>
+  <rect x="62" y="325" width="192" height="8" rx="4" fill="url(#prismBar)"/>
+  <text x="62" y="348" class="font" font-size="10" fill="#64748b">Off by default — counts stay private until enabled.</text>
+
+  <text x="48" y="381" class="font" font-size="10.5" fill="#64748b">Live forms poll <tspan class="mono" fill="#0f172a">/api/public/forms/:id/petition</tspan></text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="358" y1="238" x2="394" y2="238" stroke="#0f172a" stroke-width="1.7" marker-end="url(#arr)"/>
+
+  <!-- ==================== RIGHT: STEP 2 LIVE RESPONDENT VIEWS ==================== -->
+  <!-- Top-Right: Desktop Live Form (/r/<formId>) -->
+  <rect x="402" y="80" width="486" height="196" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <ellipse cx="645" cy="96" rx="190" ry="22" fill="url(#prismAmbient)" filter="url(#ambientBlur)"/>
+
+  <circle cx="424" cy="102" r="11" fill="#0f172a"/>
+  <text x="424" y="106" class="font" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="442" y="106" class="font" font-size="12.5" font-weight="700" fill="#0f172a">Live Form (Desktop)</text>
+  <text x="872" y="106" class="mono" font-size="10" fill="#64748b" text-anchor="end">Transparent · Borderless · Above sheet</text>
+
+  <!-- Transparent Borderless Live Petition Bar (Outside Form Card) -->
+  <circle cx="430" cy="129" r="3.8" fill="url(#prismBar)"/>
+  <text x="440" y="133" class="font" font-size="10.5" font-weight="600" fill="#475569">Live petition</text>
+  <text x="862" y="133" class="mono" font-size="11" font-weight="600" fill="#475569" text-anchor="end">74%</text>
+
+  <text x="426" y="156" class="font" font-size="20" font-weight="700" fill="#0f172a">370</text>
+  <text x="468" y="156" class="font" font-size="12" font-weight="500" fill="#64748b">/ 500 <tspan fill="#475569">signatures</tspan></text>
+
+  <!-- Glowing Animated Prismatic Bar -->
+  <rect x="426" y="167" width="322" height="9" rx="4.5" fill="url(#prismBar)" opacity="0.4" filter="url(#prismGlow)"/>
+  <rect x="426" y="166" width="436" height="10" rx="5" fill="#f1f5f9"/>
+  <rect x="426" y="166" width="322" height="10" rx="5" fill="url(#prismBar)"/>
+  <rect x="540" y="166" width="90" height="10" rx="5" fill="url(#barSheen)"/>
+  <circle cx="745" cy="171" r="3" fill="#ffffff"/>
+  <text x="426" y="191" class="font" font-size="10.5" fill="#64748b">130 more signatures to reach goal</text>
+
+  <!-- Porcelain Form Card Below the Bar -->
+  <g filter="url(#cardSh)">
+    <rect x="424" y="203" width="440" height="62" rx="11" fill="#ffffff" stroke="#e2e8f0"/>
+  </g>
+  <text x="444" y="226" class="font" font-size="13.5" font-weight="700" fill="#0f172a">Protect the Neighborhood Greenbelt</text>
+  <rect x="444" y="236" width="192" height="19" rx="5" fill="#fbfcfd" stroke="#e2e8f0"/>
+  <text x="452" y="249" class="font" font-size="10" fill="#94a3b8">Full name *</text>
+  <rect x="646" y="236" width="198" height="19" rx="5" fill="#fbfcfd" stroke="#e2e8f0"/>
+  <text x="654" y="249" class="font" font-size="10" fill="#94a3b8">Email address *</text>
+
+  <!-- Bottom-Right Left: Infinity Mode Card -->
+  <rect x="402" y="288" width="248" height="110" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="418" y="310" class="font" font-size="11.5" font-weight="700" fill="#0f172a">Infinity Mode (♾️)</text>
+  <text x="634" y="310" class="mono" font-size="10" font-weight="600" fill="#475569" text-anchor="end">♾️ Open goal</text>
+  <text x="418" y="335" class="font" font-size="17" font-weight="700" fill="#0f172a">1,248</text>
+  <text x="468" y="335" class="font" font-size="11.5" fill="#64748b">/ ♾️ <tspan fill="#475569">signatures</tspan></text>
+  <rect x="418" y="346" width="216" height="8" rx="4" fill="url(#prismBar)" opacity="0.35" filter="url(#prismGlow)"/>
+  <rect x="418" y="345" width="216" height="9" rx="4.5" fill="url(#prismBar)"/>
+  <rect x="488" y="345" width="68" height="9" rx="4.5" fill="url(#barSheen)"/>
+  <text x="418" y="372" class="font" font-size="10" fill="#64748b">Continuous flowing prismatic bar · no cap</text>
+
+  <!-- Bottom-Right Right: Compact Mobile Header -->
+  <rect x="662" y="288" width="226" height="110" rx="14" fill="#fbfcfd" stroke="#cbd5e1"/>
+  <text x="678" y="308" class="font" font-size="11" font-weight="700" fill="#0f172a">Mobile (Compact 2-Row)</text>
+  <!-- Mobile Row 1: Dot + count / goal + % -->
+  <circle cx="682" cy="326" r="3.2" fill="url(#prismBar)"/>
+  <text x="691" y="330" class="font" font-size="12.5" font-weight="700" fill="#0f172a">370</text>
+  <text x="717" y="330" class="font" font-size="10.5" fill="#64748b">/ 500 signatures</text>
+  <text x="872" y="330" class="mono" font-size="10" font-weight="600" fill="#475569" text-anchor="end">74%</text>
+  <!-- Mobile Row 2: Slim 7px Bar -->
+  <rect x="678" y="338" width="194" height="7" rx="3.5" fill="#e2e8f0"/>
+  <rect x="678" y="338" width="144" height="7" rx="3.5" fill="url(#prismBar)"/>
+  <!-- Mobile Form Card Top Peek -->
+  <rect x="678" y="354" width="194" height="34" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="690" y="375" class="font" font-size="11" font-weight="600" fill="#0f172a">Protect the Greenbelt</text>
+
+  <!-- Bottom Footnote -->
+  <text x="32" y="416" class="font" font-size="11" fill="#64748b">Updates automatically on live forms and increments immediately on the Thank-You screen when a respondent submits.</text>
+</svg>

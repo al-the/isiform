@@ -15,7 +15,7 @@ No account is required to start drafting — you only sign in with Google when y
 5. [Using Conditional Logic (When / Then)](#5-using-conditional-logic-when--then)
 6. [Answer Piping (`@` Mentions) & Variables](#6-answer-piping--mentions--variables)
 7. [Multi-Page Forms & Custom Thank You Screens](#7-multi-page-forms--custom-thank-you-screens)
-8. [Previewing, Saving, Publishing & Sharing](#8-previewing-saving-publishing--sharing)
+8. [Previewing, Saving, Publishing & Sharing](#8-previewing-saving-publishing--sharing) *(including [Live Petition Counter Bar](#live-petition-counter-bar-goal-or--infinity))*
 9. [High-Trust Privacy: E2EE Storage Mode, Receipts & Tracking](#9-high-trust-privacy-e2ee-storage-mode-receipts--tracking)
 10. [Signed Webhooks & Integrations](#10-signed-webhooks--integrations)
 11. [AI Form Designer & Agent Integrations](#11-ai-form-designer--agent-integrations)
@@ -196,6 +196,21 @@ Personalize headings, follow-up questions, and Thank You screens with live answe
   https://your-app-url/r/Ab12Cd?prefill_Xy90Zk=VIP-2026&lock_Xy90Zk=1
   ```
   Locked fields display a **Prefilled** badge and cannot be altered by the respondent.
+
+### Live Petition Counter Bar (Goal or ♾️ Infinity)
+
+Turn any form into a **live petition**, pledge drive, or open public sign-up with a real-time animated prismatic counter bar:
+
+![isiform Live Petition Counter Bar](docs/images/live-petition-counter.svg)
+
+1. **Enable in Settings:** Open the **Settings** tab, scroll to **Live petition counter**, and switch on **Enable live petition counter bar**. *(Off by default—submission counts remain private unless you explicitly enable this option.)*
+2. **Choose a Target Mode:**
+   - **Desired amount:** Set any positive target (or tap a quick preset such as `100`, `500`, `1,000`, `5,000`, or `10,000`). Respondents see the live signature count, target goal, percentage, and how many more signatures are needed—switching to **Goal reached** once hit. *(Tip: Reaching your petition goal celebrates the milestone without closing the form unless you also set a **Response limit** in Access & receipts.)*
+   - **Infinity (`♾️`):** Ideal for open-ended petitions with no cap—displays a continuously flowing animated prismatic ribbon counting live toward `♾️`.
+3. **Customize the Counter Label:** Rename the default `signatures` label to `supporters`, `pledges`, `votes`, or any short label (up to 32 characters).
+4. **Test in Preview & Watch Live:**
+   - In the **Preview** tab, the counter bar renders inside the preview sheet and adds a **`+1 sign`** button in the top preview bar so you can test the count-up and prismatic shimmer animation before publishing.
+   - On **Live forms (`/r/<formId>`)**, the bar floats transparently (without a white card fill or box outline) right above the form card on desktop, simplifies into a compact 2-row counter and slim prismatic bar on mobile, refreshes live as others sign, and updates immediately on the **Thank-You** screen after submission.
 
 ---
 

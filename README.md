@@ -17,10 +17,14 @@ Built and maintained by **Malim AI Labs Social Enterprise**.
 
 - **Document-First Block Editor & Multi-Workspace Sidebar**
   - Clean porcelain writing canvas with inline editing, multi-column side-by-side layouts, and a `/` slash command palette for 41 block types.
-  - **Desktop-only rich editing shortcuts**: Full editor Undo/Redo (`Ctrl/Cmd + Z`, `Ctrl/Cmd + Shift + Z` / `Ctrl + Y`) plus **Bold**, **Italic**, **Underline**, and validated **Hyperlinks** (`Ctrl/Cmd + B/I/U/K` and a floating selection toolbar) exclusively for layout text blocks (`FORM_TITLE`, `HEADING_1`–`HEADING_3`, `TEXT`, `LABEL`, standalone `TITLE`).
+  - **Desktop-only rich editing shortcuts**: Full editor Undo/Redo (`Ctrl/Cmd + Z`, `Ctrl/Cmd + Shift + Z` / `Ctrl + Y`), **Bold**, **Italic**, **Underline**, validated **Hyperlinks** (`Ctrl/Cmd + B/I/U/K` and a floating selection toolbar), and **Center / Left Alignment** for layout text blocks (`FORM_TITLE`, `HEADING_1`–`HEADING_3`, `TEXT`, `LABEL`, standalone `TITLE`), images, and videos.
   - **Notion-style Workspace Sidebar**: Organize forms across multiple workspaces (create, rename, delete), manage saved forms via a three-dot actions menu (**Publish**, **Suspend / Resume**, **Duplicate** saved drafts or published forms as independent copies, and **Delete**), and jump straight to **Browse templates** or **Reach your respondents**.
   - Accessible block relocation via mouse drag-and-drop, touch drag handle, mobile one-tap up/down controls, and keyboard shortcuts (`Alt + ↑/↓` or `↑/↓/Home/End` on drag handles).
   - Ready-to-use templates including Visual Test Quiz (with embedded images and automatic scoring), Customer Satisfaction Survey, Event RSVP, Contact Us, Job Application, Bug Report, Order Request, and Workshop Registration.
+- **Live Petition Forms & Animated Prismatic Counter Bar**
+  - Optional **Live petition counter** toggle in **Settings** (off by default so submission counts remain private on standard forms).
+  - Track submissions toward a **Desired amount** (custom goal with quick presets `100`–`10,000` and percentage readout) or **Infinity (`♾️`)** for open-ended petitions, with a customizable counter label (e.g. `signatures`, `supporters`, `pledges`).
+  - Displays an animated 5-stop prismatic bar floating transparently above the form sheet on desktop live forms, collapsing into a compact 2-row header on mobile, updating live via visibility-aware polling (`/api/public/forms/:formId/petition`) and immediately on submission—plus a `+1 sign` preview test control inside Studio Preview.
 - **Isomorphic Form Engine (`shared/engine.js`, `shared/richText.js`)**
   - Zero-DOM 1D block stream shared identically between the React client and Express server, with structured rich inline runs (`richRuns`) kept cleanly separate from plain text (`payload.text`).
   - Multi-page flows (`PAGE_BREAK`), `@` answer piping, hidden URL parameters, calculated variables, 21 conditional operators, 6 logic actions, and asymmetric field validation.
@@ -35,6 +39,10 @@ Built and maintained by **Malim AI Labs Social Enterprise**.
   - Full **OAuth 2.1 + PKCE (`S256`)** server with RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, RFC 7591 Dynamic Client Registration, rotating refresh tokens, and an interactive `/oauth/authorize` consent page.
   - Includes **Remote Streamable HTTP MCP** (`/api/ai/mcp`), a **local stdio MCP bridge** (`plugins/mcp-server/index.js`), **Gemini API function calling** (`plugins/gemini/gemini-tools.json`), and revocable personal access tokens (`isf_ai_...`).
   - Strict safety guarantees—scoped permissions (`forms:read`, `forms:write`, `submissions:read`), no destructive form deletion via AI, and zero plaintext leakage for E2EE forms.
+
+### Live Petition Counter Overview
+
+![isiform Live Petition Counter Bar](docs/images/live-petition-counter.svg)
 
 ---
 
@@ -119,6 +127,7 @@ Connect **Google Gemini** or any standard **MCP** client to your isiform workspa
 │   │   ├── BlockStreamEditor.jsx
 │   │   ├── RichTextBlock.jsx # Desktop rich formatting & hyperlinking for layout blocks
 │   │   ├── LogicBlockEditor.jsx
+│   │   ├── PetitionCounterBar.jsx # Animated prismatic live petition counter bar
 │   │   ├── RespondentRuntime.jsx
 │   │   ├── AiPluginPanel.jsx
 │   │   └── SubmissionsAndIntegrations.jsx
