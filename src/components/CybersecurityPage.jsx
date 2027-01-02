@@ -1,14 +1,10 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
+  ArrowUpRight,
   FileText,
-  FolderLock,
-  Lock,
   PenLine,
-  ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import {
   REPORT_SLUG_RE,
@@ -24,6 +20,59 @@ const RAW_REPORT_MODULES = import.meta.glob('../../docs/cybersecurity/*.md', {
   import: 'default',
   eager: true,
 });
+
+const TRUST_PILLARS = [
+  {
+    index: '01',
+    title: 'Optional End-to-End Encryption',
+    body: 'Turn on E2EE Storage Mode for sensitive forms. Answers and files lock inside the respondent’s browser before upload, and only your downloaded secret key can unlock them.',
+    spec: 'Web Crypto · ECDH P-256 · AES-256-GCM · Local key only',
+  },
+  {
+    index: '02',
+    title: 'Private Storage & Account Isolation',
+    body: 'Every form, draft, and submission is strictly isolated to its owner. Uploaded attachments sit in private cloud storage with public bucket access disabled and owner-verified downloads.',
+    spec: 'Private storage · Public access off · Owner-checked downloads',
+  },
+  {
+    index: '03',
+    title: 'Explicit AI Assistant Controls',
+    body: 'Connecting Gemini or an MCP tool always requires your direct approval first. Connected assistants cannot delete forms, cannot create API keys, never see encrypted answers, and disconnect in one click.',
+    spec: 'OAuth 2.1 + PKCE · Granular scopes · Zero-knowledge E2EE',
+  },
+  {
+    index: '04',
+    title: 'Open Source & Routine Verification',
+    body: 'No hidden black boxes. Anyone can inspect our open-source code on GitHub, verify our automated security checks, and follow our brief monthly status summaries below.',
+    spec: 'MIT License · Automated tests · Monthly status checks',
+  },
+];
+
+const FAQ_ITEMS = [
+  {
+    id: 'faq-e2ee',
+    question: 'Can isiform read answers submitted to encrypted forms?',
+    answer:
+      'No. When End-to-End Encrypted Storage Mode is enabled on a form, the respondent’s browser encrypts answers and file attachments before they reach our servers. Your secret key is generated on your device and never uploaded to isiform—so if you lose your key, we cannot recover those encrypted responses.',
+  },
+  {
+    id: 'faq-storage',
+    question: 'Where are uploaded files stored and who can download them?',
+    answer:
+      'File attachments are stored in private cloud storage with public access disabled. Downloads require verifying the form owner’s signed-in session, and encrypted forms also encrypt the file bytes and hide the original filename before upload.',
+  },
+  {
+    id: 'faq-cadence',
+    question: 'How often do you check security and update dependencies?',
+    answer:
+      'We run automated tests, dependency audits, and database access-rule checks on every update, and publish a brief monthly security status summary.',
+  },
+  {
+    id: 'faq-disclosure',
+    question: 'How do I report a security vulnerability responsibly?',
+    answer: null,
+  },
+];
 
 function loadAllReports() {
   const list = [];
@@ -45,6 +94,32 @@ function setMetaTag(attr, key, content) {
     document.head.appendChild(tag);
   }
   tag.setAttribute('content', content);
+}
+
+function parseInlineCellTokens(cellText) {
+  const input = String(cellText || '');
+  const tokens = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({ type: 'text', text: input.slice(lastIndex, match.index) });
+    }
+    const raw = match[0];
+    if (raw.startsWith('**') && raw.endsWith('**')) {
+      tokens.push({ type: 'strong', children: [{ type: 'text', text: raw.slice(2, -2) }] });
+    } else if (raw.startsWith('`') && raw.endsWith('`')) {
+      tokens.push({ type: 'code', text: raw.slice(1, -1) });
+    } else if (raw.startsWith('*') && raw.endsWith('*')) {
+      tokens.push({ type: 'em', text: raw.slice(1, -1) });
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    tokens.push({ type: 'text', text: input.slice(lastIndex) });
+  }
+  return tokens;
 }
 
 function InlineTokens({ tokens, onNavigateInternal }) {
@@ -176,16 +251,25 @@ function MarkdownReportRenderer({ blocks, titleToSkip, onNavigateInternal }) {
                       {block.headers.map((header, cIdx) => {
                         const cellText = row[cIdx] ?? '';
                         const CellTag = cIdx === 0 ? 'th' : 'td';
+                        const isHealthyCell =
+                          cIdx > 0 && /^healthy$/i.test(String(cellText).trim());
                         return (
                           <CellTag
                             key={cIdx}
                             scope={cIdx === 0 ? 'row' : undefined}
                             data-label={header}
                           >
-                            <InlineTokens
-                              tokens={parseInlineCellTokens(cellText)}
-                              onNavigateInternal={onNavigateInternal}
-                            />
+                            {isHealthyCell ? (
+                              <span className="cyber-status-inline cyber-status-inline--green">
+                                <span className="cyber-status-dot" aria-hidden="true" />
+                                {cellText}
+                              </span>
+                            ) : (
+                              <InlineTokens
+                                tokens={parseInlineCellTokens(cellText)}
+                                onNavigateInternal={onNavigateInternal}
+                              />
+                            )}
                           </CellTag>
                         );
                       })}
@@ -202,36 +286,104 @@ function MarkdownReportRenderer({ blocks, titleToSkip, onNavigateInternal }) {
   );
 }
 
-function parseInlineCellTokens(cellText) {
-  const input = String(cellText || '');
-  const tokens = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
-  let lastIndex = 0;
-  let match;
-  while ((match = pattern.exec(input)) !== null) {
-    if (match.index > lastIndex) {
-      tokens.push({ type: 'text', text: input.slice(lastIndex, match.index) });
-    }
-    const raw = match[0];
-    if (raw.startsWith('**') && raw.endsWith('**')) {
-      tokens.push({ type: 'strong', children: [{ type: 'text', text: raw.slice(2, -2) }] });
-    } else if (raw.startsWith('`') && raw.endsWith('`')) {
-      tokens.push({ type: 'code', text: raw.slice(1, -1) });
-    } else if (raw.startsWith('*') && raw.endsWith('*')) {
-      tokens.push({ type: 'em', text: raw.slice(1, -1) });
-    }
-    lastIndex = pattern.lastIndex;
-  }
-  if (lastIndex < input.length) {
-    tokens.push({ type: 'text', text: input.slice(lastIndex) });
-  }
-  return tokens;
+function StatusBadge({ status, tone }) {
+  const toneClass =
+    tone === 'green'
+      ? 'cyber-pill-green'
+      : tone === 'red'
+      ? 'cyber-pill-red'
+      : 'cyber-pill-amber';
+  return (
+    <span className={`cyber-pill ${toneClass}`}>
+      <span className="cyber-status-dot" aria-hidden="true" />
+      {status}
+    </span>
+  );
 }
 
-function getStatusPillClass(tone) {
-  if (tone === 'green') return 'cyber-pill cyber-pill-green';
-  if (tone === 'red') return 'cyber-pill cyber-pill-red';
-  return 'cyber-pill cyber-pill-amber';
+function E2eeFlowDiagram() {
+  return (
+    <figure className="cyber-flow-card" aria-labelledby="cyber-flow-caption">
+      <div className="cyber-flow-head">
+        <span className="cyber-eyebrow-mono">HOW E2EE STORAGE MODE WORKS</span>
+        <span className="cyber-flow-note">Optional per form · Zero-knowledge storage</span>
+      </div>
+
+      <ol className="cyber-flow-steps">
+        <li className="cyber-flow-step">
+          <div className="cyber-flow-step-top">
+            <span className="cyber-flow-step-num" aria-hidden="true">1</span>
+            <svg
+              className="cyber-flow-glyph"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="13" rx="2" />
+              <path d="M8 20h8" />
+              <path d="M12 17v3" />
+              <rect x="9.5" y="9" width="5" height="4" rx="1" />
+              <path d="M10.5 9V7.8a1.5 1.5 0 0 1 3 0V9" />
+            </svg>
+          </div>
+          <h3>Locked in the browser</h3>
+          <p>Answers and file uploads are encrypted on the respondent’s device before leaving.</p>
+        </li>
+
+        <li className="cyber-flow-step">
+          <div className="cyber-flow-step-top">
+            <span className="cyber-flow-step-num" aria-hidden="true">2</span>
+            <svg
+              className="cyber-flow-glyph"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3 4 7v6c0 5 3.4 7.8 8 9 4.6-1.2 8-4 8-9V7l-8-4Z" />
+              <path d="M9.5 12h5" />
+            </svg>
+          </div>
+          <h3>Stored unreadable</h3>
+          <p>Our servers and private file storage only ever receive scrambled ciphertext.</p>
+        </li>
+
+        <li className="cyber-flow-step">
+          <div className="cyber-flow-step-top">
+            <span className="cyber-flow-step-num" aria-hidden="true">3</span>
+            <svg
+              className="cyber-flow-glyph"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="8.5" cy="12" r="3.5" />
+              <path d="M12 12h9" />
+              <path d="M18 12v3" />
+              <path d="M21 12v2.2" />
+            </svg>
+          </div>
+          <h3>Unlocked only by you</h3>
+          <p>Responses decrypt locally in your browser using the secret key saved on your device.</p>
+        </li>
+      </ol>
+
+      <figcaption id="cyber-flow-caption" className="cyber-sr-only">
+        Three-step flow showing that form answers and files are encrypted in the respondent browser, stored as unreadable ciphertext, and decrypted locally only with the form owner’s secret key.
+      </figcaption>
+    </figure>
+  );
 }
 
 export default function CybersecurityPage({
@@ -248,20 +400,27 @@ export default function CybersecurityPage({
   );
   const isDetailView = Boolean(reportSlug);
 
+  const faqContainerRef = useRef(null);
+  const [allFaqExpanded, setAllFaqExpanded] = useState(false);
+
   useEffect(() => {
     const prevTitle = document.title;
     const pageTitle = isDetailView
       ? activeReport
-        ? `${activeReport.period} Cybersecurity Report — isiform`
-        : 'Report not found — Cybersecurity — isiform'
-      : 'Cybersecurity & Trust — isiform';
-    const description = isDetailView && activeReport
-      ? activeReport.summary || `Detailed cybersecurity report for ${activeReport.period}.`
-      : 'How isiform protects your forms, uploaded files, and optional end-to-end encrypted responses.';
+        ? `${activeReport.period} Security Summary — isiform`
+        : 'Report not found — Security & Trust — isiform'
+      : 'Security & Trust — isiform';
+    const description =
+      isDetailView && activeReport
+        ? activeReport.summary || `Monthly security status summary for ${activeReport.period}.`
+        : 'How isiform protects your forms, uploaded files, and optional end-to-end encrypted responses.';
 
     document.title = pageTitle;
-    // Keep /cybersecurity and dated reports outside search engine indexes
-    setMetaTag('name', 'robots', 'noindex, nofollow');
+    setMetaTag(
+      'name',
+      'robots',
+      isDetailView && !activeReport ? 'noindex, nofollow' : 'index, follow'
+    );
     setMetaTag('name', 'description', description);
     setMetaTag('property', 'og:title', pageTitle);
     setMetaTag('property', 'og:description', description);
@@ -272,6 +431,25 @@ export default function CybersecurityPage({
       document.title = prevTitle;
     };
   }, [isDetailView, activeReport]);
+
+  const syncFaqToggleState = () => {
+    const root = faqContainerRef.current;
+    if (!root) return;
+    const items = root.querySelectorAll('details.cyber-faq-item');
+    if (items.length === 0) return;
+    const everyOpen = Array.prototype.every.call(items, (el) => el.open);
+    setAllFaqExpanded(everyOpen);
+  };
+
+  const handleToggleAllFaq = () => {
+    const root = faqContainerRef.current;
+    if (!root) return;
+    const nextOpen = !allFaqExpanded;
+    root.querySelectorAll('details.cyber-faq-item').forEach((el) => {
+      el.open = nextOpen;
+    });
+    setAllFaqExpanded(nextOpen);
+  };
 
   const handleLinkNav = (e, path, cb) => {
     if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -287,7 +465,7 @@ export default function CybersecurityPage({
 
   return (
     <div className="zen-shell logspot-shell cyber-shell">
-      {/* Minimal Top Bar matching RoadmapPage */}
+      {/* Minimal Top Bar matching isiform brand system */}
       <header className="logspot-topbar cyber-topbar">
         <a
           href="/"
@@ -309,135 +487,145 @@ export default function CybersecurityPage({
           <span className="brand-schoolbell">isiform</span>
         </a>
 
-        <a
-          href="/"
-          id="btn-cyber-draft"
-          className="btn btn-primary mobile-compact-cta"
-          onClick={(e) => handleLinkNav(e, '/', onStartDraft)}
-        >
-          <span>Draft now</span>
-          <PenLine size={14} aria-hidden="true" />
-        </a>
+        <div className="cyber-topbar-actions">
+          <a
+            href="https://github.com/al-the/isiform/blob/main/SECURITY.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="cyber-topbar-textlink"
+          >
+            Security Policy
+            <ArrowUpRight size={13} aria-hidden="true" />
+          </a>
+          <a
+            href="/"
+            id="btn-cyber-draft"
+            className="btn btn-primary mobile-compact-cta"
+            onClick={(e) => handleLinkNav(e, '/', onStartDraft)}
+          >
+            <span>Draft now</span>
+            <PenLine size={14} aria-hidden="true" />
+          </a>
+        </div>
       </header>
 
       <main className="zen-main logspot-container cyber-container">
         {isDetailView ? (
           activeReport ? (
             /* ============================================================
-               DETAIL VIEW: /cybersecurity/:dateReport (from repo .md file)
+               DETAIL VIEW: /cybersecurity/:dateReport (Editorial Paper Dossier)
                ============================================================ */
             <article className="cyber-detail" aria-labelledby="cyber-detail-title">
               <nav className="cyber-breadcrumb" aria-label="Breadcrumb">
                 <a
                   href="/cybersecurity"
+                  id="cyber-back-overview"
                   className="cyber-back-link"
                   onClick={(e) => handleLinkNav(e, '/cybersecurity')}
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
-                  <span>All cybersecurity reports</span>
+                  <span>Security &amp; Trust</span>
                 </a>
+                <span className="cyber-breadcrumb-sep" aria-hidden="true">/</span>
+                <span className="cyber-breadcrumb-current">{activeReport.period}</span>
               </nav>
 
-              <header className="cyber-detail-header">
-                <div className="cyber-detail-meta">
-                  <span className={getStatusPillClass(activeReport.statusTone)}>
-                    {activeReport.status}
-                  </span>
-                  <time dateTime={activeReport.date} className="cyber-meta-date tabular-nums">
-                    {formatCyberDate(activeReport.date)}
-                  </time>
-                  {activeReport.commit && (
-                    <code className="cyber-inline-code tabular-nums">
-                      {activeReport.commit}
-                    </code>
+              <div className="cyber-paper-sheet">
+                <header className="cyber-detail-header">
+                  <div className="cyber-detail-meta">
+                    <StatusBadge status={activeReport.status} tone={activeReport.statusTone} />
+                    <time dateTime={activeReport.date} className="cyber-meta-date tabular-nums">
+                      Reviewed {formatCyberDate(activeReport.date)}
+                    </time>
+                    {activeReport.commit && (
+                      <code className="cyber-inline-code tabular-nums">
+                        {activeReport.commit}
+                      </code>
+                    )}
+                  </div>
+
+                  <h1 id="cyber-detail-title" className="cyber-detail-title">
+                    {activeReport.title}
+                  </h1>
+
+                  {activeReport.summary && (
+                    <p className="cyber-detail-summary">{activeReport.summary}</p>
                   )}
-                </div>
 
-                <h1 id="cyber-detail-title" className="cyber-detail-title">
-                  {activeReport.title}
-                </h1>
+                  <dl className="cyber-ledger" aria-label="Summary metrics">
+                    <div className="cyber-ledger-cell">
+                      <dt>Prod CVEs</dt>
+                      <dd className="cyber-value-good tabular-nums">
+                        {activeReport.metrics.prodCves}
+                      </dd>
+                    </div>
+                    <div className="cyber-ledger-cell">
+                      <dt>Incidents</dt>
+                      <dd className="cyber-value-good tabular-nums">
+                        {activeReport.metrics.incidents}
+                      </dd>
+                    </div>
+                    <div className="cyber-ledger-cell">
+                      <dt>Automated checks</dt>
+                      <dd className="tabular-nums">{activeReport.metrics.testsPassing}</dd>
+                    </div>
+                    <div className="cyber-ledger-cell">
+                      <dt>Access rules</dt>
+                      <dd>{activeReport.metrics.rulesScore}</dd>
+                    </div>
+                  </dl>
+                </header>
 
-                {activeReport.summary && (
-                  <p className="cyber-detail-summary">{activeReport.summary}</p>
-                )}
+                <MarkdownReportRenderer
+                  blocks={activeReport.blocks}
+                  titleToSkip={activeReport.title}
+                  onNavigateInternal={(href) => onNavigatePath?.(href)}
+                />
 
-                <div className="cyber-metrics-strip" role="list" aria-label="Report key metrics">
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Prod CVEs</span>
-                    <strong className="cyber-metric-value tabular-nums">
-                      {activeReport.metrics.prodCves}
-                    </strong>
+                <footer className="cyber-detail-footer-nav" aria-label="Report source and archive">
+                  <div className="cyber-source-note">
+                    <FileText size={14} aria-hidden="true" />
+                    <span>
+                      Source document:{' '}
+                      <a
+                        href={`https://github.com/al-the/isiform/blob/main/docs/cybersecurity/${activeReport.slug}.md`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="logspot-feedback-link"
+                      >
+                        docs/cybersecurity/{activeReport.slug}.md
+                      </a>
+                    </span>
                   </div>
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Security incidents</span>
-                    <strong className="cyber-metric-value tabular-nums">
-                      {activeReport.metrics.incidents}
-                    </strong>
-                  </div>
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Automated tests</span>
-                    <strong className="cyber-metric-value tabular-nums">
-                      {activeReport.metrics.testsPassing}
-                    </strong>
-                  </div>
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Firestore rules</span>
-                    <strong className="cyber-metric-value tabular-nums">
-                      {activeReport.metrics.rulesScore}
-                    </strong>
-                  </div>
-                </div>
-              </header>
 
-              <MarkdownReportRenderer
-                blocks={activeReport.blocks}
-                titleToSkip={activeReport.title}
-                onNavigateInternal={(href) => onNavigatePath?.(href)}
-              />
-
-              <section className="cyber-detail-footer-nav" aria-label="Report source and archive">
-                <div className="cyber-source-note">
-                  <FileText size={15} aria-hidden="true" />
-                  <span>
-                    Rendered directly from{' '}
-                    <a
-                      href={`https://github.com/al-the/isiform/blob/main/docs/cybersecurity/${activeReport.slug}.md`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="logspot-feedback-link"
-                    >
-                      docs/cybersecurity/{activeReport.slug}.md
-                    </a>
-                  </span>
-                </div>
-
-                {reports.length > 1 && (
-                  <div className="cyber-other-reports">
-                    <h2 className="cyber-section-eyebrow">Other dated reports</h2>
-                    <ul className="cyber-report-pills">
-                      {reports
-                        .filter((r) => r.slug !== activeReport.slug)
-                        .map((r) => (
-                          <li key={r.slug}>
-                            <a
-                              href={`/cybersecurity/${r.slug}`}
-                              className="cyber-archive-chip"
-                              onClick={(e) => handleLinkNav(e, `/cybersecurity/${r.slug}`)}
-                            >
-                              {r.period} ({r.slug})
-                            </a>
-                          </li>
-                        ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
+                  {reports.length > 1 && (
+                    <div className="cyber-other-reports">
+                      <h2 className="cyber-eyebrow-mono">Other monthly summaries</h2>
+                      <ul className="cyber-report-pills">
+                        {reports
+                          .filter((r) => r.slug !== activeReport.slug)
+                          .map((r) => (
+                            <li key={r.slug}>
+                              <a
+                                href={`/cybersecurity/${r.slug}`}
+                                className="cyber-archive-chip"
+                                onClick={(e) => handleLinkNav(e, `/cybersecurity/${r.slug}`)}
+                              >
+                                {r.period}
+                              </a>
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  )}
+                </footer>
+              </div>
             </article>
           ) : (
             /* ============================================================
                NOT FOUND REPORT STATE
                ============================================================ */
-            <section className="cyber-not-found" aria-labelledby="cyber-missing-heading">
+            <section className="cyber-paper-sheet cyber-not-found" aria-labelledby="cyber-missing-heading">
               <nav className="cyber-breadcrumb" aria-label="Breadcrumb">
                 <a
                   href="/cybersecurity"
@@ -445,30 +633,37 @@ export default function CybersecurityPage({
                   onClick={(e) => handleLinkNav(e, '/cybersecurity')}
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
-                  <span>Back to cybersecurity overview</span>
+                  <span>Back to Security &amp; Trust</span>
                 </a>
               </nav>
               <h1 id="cyber-missing-heading" className="cyber-detail-title">
                 Report not found
               </h1>
               <p className="cyber-detail-summary">
-                No security report matches <code className="cyber-inline-code">{reportSlug}</code>.
-                Choose an available dated report below:
+                No security summary matches <code className="cyber-inline-code">{reportSlug}</code>.
+                Select an available monthly summary below:
               </p>
               <ul className="cyber-report-list">
                 {reports.map((r) => (
                   <li key={r.slug}>
-                    <a
-                      href={`/cybersecurity/${r.slug}`}
-                      className="cyber-report-card"
-                      onClick={(e) => handleLinkNav(e, `/cybersecurity/${r.slug}`)}
-                    >
-                      <div className="cyber-report-card-main">
+                    <article className="cyber-dossier-card">
+                      <header className="cyber-dossier-card-head">
                         <span className="cyber-report-period">{r.period}</span>
-                        <strong className="cyber-report-title">{r.title}</strong>
-                      </div>
-                      <ArrowRight size={16} aria-hidden="true" />
-                    </a>
+                        <StatusBadge status={r.status} tone={r.statusTone} />
+                      </header>
+                      <h2 className="cyber-report-title">
+                        <a
+                          href={`/cybersecurity/${r.slug}`}
+                          className="cyber-card-link"
+                          onClick={(e) => handleLinkNav(e, `/cybersecurity/${r.slug}`)}
+                        >
+                          {r.title}
+                        </a>
+                      </h2>
+                      <span className="cyber-report-cta" aria-hidden="true">
+                        Read summary <ArrowRight size={14} />
+                      </span>
+                    </article>
                   </li>
                 ))}
               </ul>
@@ -476,16 +671,13 @@ export default function CybersecurityPage({
           )
         ) : (
           /* ============================================================
-             OVERVIEW VIEW: /cybersecurity (Plain-English for Normal Users)
+             OVERVIEW VIEW: /cybersecurity (Serene Editorial Trust Dossier)
              ============================================================ */
           <>
-            <section className="logspot-intro cyber-intro" aria-labelledby="cyber-overview-heading">
-              <div className="cyber-hero-kicker">
-                <ShieldCheck size={15} aria-hidden="true" />
-                <span>Open-Source Security &amp; Trust Center</span>
-              </div>
-              <h1 id="cyber-overview-heading" className="logspot-heading">
-                Built for{' '}
+            <section className="cyber-hero" aria-labelledby="cyber-overview-heading">
+              <p className="cyber-eyebrow-mono">SECURITY &amp; TRUST · OPEN-SOURCE FORMS</p>
+              <h1 id="cyber-overview-heading" className="cyber-hero-title">
+                Quietly built for{' '}
                 <span className="landing-headline-accent">
                   trust
                   <svg
@@ -520,223 +712,203 @@ export default function CybersecurityPage({
                   </svg>
                 </span>
               </h1>
-              <p className="logspot-subtitle">
-                How <strong>isiform</strong> keeps your forms, files, and respondent answers safe—in
-                plain language, backed by open-source code and routine monthly security checks.
+              <p className="cyber-hero-subtitle">
+                How <strong>isiform</strong> protects your forms, uploaded files, and optional
+                end-to-end encrypted answers—explained plainly and backed by open-source code.
               </p>
+
+              {/* Unified Porcelain Status Ledger */}
+              {latestReport && (
+                <div className="cyber-status-strip" aria-label="Current security posture">
+                  <div className="cyber-status-strip-bar">
+                    <div className="cyber-status-strip-left">
+                      <StatusBadge status={latestReport.status} tone={latestReport.statusTone} />
+                      <time dateTime={latestReport.date} className="cyber-meta-date tabular-nums">
+                        Last reviewed {formatCyberDate(latestReport.date)}
+                      </time>
+                    </div>
+                    <a
+                      href={`/cybersecurity/${latestReport.slug}`}
+                      id="cyber-latest-summary-link"
+                      className="cyber-strip-link"
+                      onClick={(e) => handleLinkNav(e, `/cybersecurity/${latestReport.slug}`)}
+                    >
+                      <span>{latestReport.period} summary</span>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </a>
+                  </div>
+
+                  <dl className="cyber-ledger">
+                    <div className="cyber-ledger-cell">
+                      <dt>Security incidents</dt>
+                      <dd className="cyber-value-good tabular-nums">
+                        {latestReport.metrics.incidents}
+                      </dd>
+                    </div>
+                    <div className="cyber-ledger-cell">
+                      <dt>Known vulnerabilities</dt>
+                      <dd className="cyber-value-good tabular-nums">
+                        {latestReport.metrics.prodCves}
+                      </dd>
+                    </div>
+                    <div className="cyber-ledger-cell">
+                      <dt>Automated checks</dt>
+                      <dd className="tabular-nums">{latestReport.metrics.testsPassing}</dd>
+                    </div>
+                    <div className="cyber-ledger-cell">
+                      <dt>File storage</dt>
+                      <dd>Private</dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
             </section>
 
-            {/* Live Health Snapshot from Latest Monthly Report */}
-            {latestReport && (
-              <section className="cyber-section" aria-labelledby="cyber-snapshot-heading">
-                <div className="cyber-section-head">
-                  <h2 id="cyber-snapshot-heading" className="cyber-section-title">
-                    Current security snapshot
-                  </h2>
-                  <span className="cyber-section-meta tabular-nums">
-                    Updated {formatCyberDate(latestReport.date)}
-                  </span>
-                </div>
+            {/* Clear Visual Mental Model of E2EE */}
+            <section className="cyber-section" aria-label="End-to-end encryption overview">
+              <E2eeFlowDiagram />
+            </section>
 
-                <div className="cyber-metrics-strip" role="list" aria-label="Current security metrics">
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Security incidents</span>
-                    <strong className="cyber-metric-value cyber-value-good tabular-nums">
-                      {latestReport.metrics.incidents}
-                    </strong>
-                    <span className="cyber-metric-sub">Zero breaches reported</span>
-                  </div>
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Prod vulnerabilities</span>
-                    <strong className="cyber-metric-value cyber-value-good tabular-nums">
-                      {latestReport.metrics.prodCves}
-                    </strong>
-                    <span className="cyber-metric-sub">Clean runtime packages</span>
-                  </div>
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">Safety checks</span>
-                    <strong className="cyber-metric-value tabular-nums">
-                      {latestReport.metrics.testsPassing}
-                    </strong>
-                    <span className="cyber-metric-sub">Automated tests passing</span>
-                  </div>
-                  <div className="cyber-metric-card" role="listitem">
-                    <span className="cyber-metric-label">File storage</span>
-                    <strong className="cyber-metric-value">Private</strong>
-                    <span className="cyber-metric-sub">Public bucket access off</span>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Plain-English Protections for Everyday Users */}
+            {/* Editorial Numbered Protections (01–04) */}
             <section className="cyber-section" aria-labelledby="cyber-pillars-heading">
-              <h2 id="cyber-pillars-heading" className="cyber-section-title">
-                How your data is protected
-              </h2>
-              <div className="cyber-pillars-grid">
-                <article className="cyber-pillar-card">
-                  <div className="cyber-pillar-icon" aria-hidden="true">
-                    <Lock size={18} />
-                  </div>
-                  <h3>Optional End-to-End Encryption</h3>
-                  <p>
-                    Turn on E2EE Storage Mode for sensitive forms. Answers and files are locked
-                    inside the respondent&apos;s browser using modern Web Crypto before being sent—only
-                    your downloaded secret key can unlock them.
-                  </p>
-                </article>
-
-                <article className="cyber-pillar-card">
-                  <div className="cyber-pillar-icon" aria-hidden="true">
-                    <FolderLock size={18} />
-                  </div>
-                  <h3>Private Storage &amp; Account Isolation</h3>
-                  <p>
-                    Every form, draft, and submission is strictly scoped to its owner. Uploaded
-                    files are stored in private storage with public access disabled and
-                    owner-verified downloads.
-                  </p>
-                </article>
-
-                <article className="cyber-pillar-card">
-                  <div className="cyber-pillar-icon" aria-hidden="true">
-                    <Sparkles size={18} />
-                  </div>
-                  <h3>Safe AI Assistant Controls</h3>
-                  <p>
-                    Connecting Gemini or an MCP tool always asks for your explicit approval first.
-                    AI connectors cannot delete your forms, cannot create new keys, never see
-                    encrypted answers, and can be disconnected in one click.
-                  </p>
-                </article>
-
-                <article className="cyber-pillar-card">
-                  <div className="cyber-pillar-icon" aria-hidden="true">
-                    <CheckCircle2 size={18} />
-                  </div>
-                  <h3>100% Open Source &amp; Monthly Checks</h3>
-                  <p>
-                    No hidden black boxes. Anyone can inspect our code on GitHub and review our
-                    monthly security status summaries below.
-                  </p>
-                </article>
+              <div className="cyber-section-head">
+                <h2 id="cyber-pillars-heading" className="cyber-section-title">
+                  How your data stays protected
+                </h2>
+                <span className="cyber-section-meta">Four core safeguards</span>
               </div>
+
+              <ol className="cyber-pillars-ledger">
+                {TRUST_PILLARS.map((pillar) => (
+                  <li key={pillar.index} className="cyber-pillar-entry">
+                    <span className="cyber-pillar-index tabular-nums" aria-hidden="true">
+                      {pillar.index}
+                    </span>
+                    <div className="cyber-pillar-body">
+                      <h3>{pillar.title}</h3>
+                      <p>{pillar.body}</p>
+                      <span className="cyber-pillar-spec">{pillar.spec}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </section>
 
-            {/* Dated Reports Archive (Automatically Discovered from docs/cybersecurity/*.md) */}
+            {/* Monthly Status Summaries Archive (Stretched-Link Cards) */}
             <section className="cyber-section" aria-labelledby="cyber-reports-heading">
               <div className="cyber-section-head">
                 <h2 id="cyber-reports-heading" className="cyber-section-title">
-                  Monthly security reports
+                  Monthly security summaries
                 </h2>
-                <span className="cyber-section-meta">Routine status summaries</span>
+                <span className="cyber-section-meta">Routine status records</span>
               </div>
 
               <ul className="cyber-report-list">
                 {reports.map((report) => (
                   <li key={report.slug}>
-                    <a
-                      href={`/cybersecurity/${report.slug}`}
-                      className="cyber-report-card"
-                      onClick={(e) => handleLinkNav(e, `/cybersecurity/${report.slug}`)}
-                    >
-                      <div className="cyber-report-card-main">
-                        <div className="cyber-report-card-top">
-                          <span className="cyber-report-period">{report.period}</span>
-                          <span className={getStatusPillClass(report.statusTone)}>
-                            {report.status}
-                          </span>
-                          <time
-                            dateTime={report.date}
-                            className="cyber-meta-date tabular-nums"
-                          >
-                            {formatCyberDate(report.date)}
-                          </time>
-                        </div>
-                        <strong className="cyber-report-title">{report.title}</strong>
-                        {report.summary && (
-                          <p className="cyber-report-excerpt">{report.summary}</p>
-                        )}
-                      </div>
+                    <article className="cyber-dossier-card">
+                      <header className="cyber-dossier-card-head">
+                        <span className="cyber-report-period">{report.period}</span>
+                        <StatusBadge status={report.status} tone={report.statusTone} />
+                        <time
+                          dateTime={report.date}
+                          className="cyber-meta-date tabular-nums"
+                        >
+                          {formatCyberDate(report.date)}
+                        </time>
+                      </header>
+                      <h3 className="cyber-report-title">
+                        <a
+                          href={`/cybersecurity/${report.slug}`}
+                          className="cyber-card-link"
+                          onClick={(e) => handleLinkNav(e, `/cybersecurity/${report.slug}`)}
+                        >
+                          {report.title}
+                        </a>
+                      </h3>
+                      {report.summary && (
+                        <p className="cyber-report-excerpt">{report.summary}</p>
+                      )}
                       <span className="cyber-report-cta" aria-hidden="true">
                         <span>Read summary</span>
-                        <ArrowRight size={15} />
+                        <ArrowRight size={14} />
                       </span>
-                    </a>
+                    </article>
                   </li>
                 ))}
               </ul>
             </section>
 
-            {/* Everyday User FAQ (Accessible native details/summary accordion) */}
-            <section className="cyber-section cyber-accordion" aria-labelledby="cyber-faq-heading">
-              <h2 id="cyber-faq-heading" className="cyber-section-title">
-                Common questions
-              </h2>
+            {/* Common Questions — Accessible Native <details> Accordion */}
+            <section
+              ref={faqContainerRef}
+              className="cyber-section cyber-accordion"
+              aria-labelledby="cyber-faq-heading"
+            >
+              <div className="cyber-section-head">
+                <h2 id="cyber-faq-heading" className="cyber-section-title">
+                  Common questions
+                </h2>
+                <button
+                  type="button"
+                  id="cyber-faq-toggle-all"
+                  className="cyber-text-button"
+                  aria-expanded={allFaqExpanded}
+                  onClick={handleToggleAllFaq}
+                >
+                  {allFaqExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
+              </div>
 
-              <details className="cyber-faq-item">
-                <summary className="cyber-faq-summary">
-                  Can isiform read answers submitted to encrypted forms?
-                </summary>
-                <div className="cyber-faq-answer">
-                  <p>
-                    No. When End-to-End Encrypted Storage Mode is enabled on a form, the
-                    respondent&apos;s browser encrypts answers and file attachments before they reach
-                    our servers. Your secret key is generated on your device and never uploaded to
-                    isiform—which also means if you lose your secret key, we cannot recover those
-                    encrypted responses.
-                  </p>
-                </div>
-              </details>
-
-              <details className="cyber-faq-item">
-                <summary className="cyber-faq-summary">
-                  Where are uploaded files stored and who can download them?
-                </summary>
-                <div className="cyber-faq-answer">
-                  <p>
-                    File attachments are stored in private cloud storage with public access
-                    disabled. Files can only be downloaded after verifying the form owner&apos;s
-                    signed-in session, and encrypted forms also encrypt the file bytes and hide the
-                    original filename before upload.
-                  </p>
-                </div>
-              </details>
-
-              <details className="cyber-faq-item">
-                <summary className="cyber-faq-summary">
-                  How often do you check security and update dependencies?
-                </summary>
-                <div className="cyber-faq-answer">
-                  <p>
-                    We run automated tests, dependency audits, and database rule checks on every
-                    update, and publish a brief monthly security status summary.
-                  </p>
-                </div>
-              </details>
-
-              <details className="cyber-faq-item">
-                <summary className="cyber-faq-summary">
-                  How do I report a security vulnerability responsibly?
-                </summary>
-                <div className="cyber-faq-answer">
-                  <p>
-                    Please do not post exploit details in a public GitHub issue. Follow{' '}
-                    <a
-                      href="https://github.com/al-the/isiform/blob/main/SECURITY.md"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="logspot-feedback-link"
-                    >
-                      SECURITY.md
-                    </a>{' '}
-                    to report issues privately via GitHub Security Advisories or contact Malim AI
-                    Labs Social Enterprise so we can fix the issue safely before disclosure.
-                  </p>
-                </div>
-              </details>
+              {FAQ_ITEMS.map((item) => (
+                <details
+                  key={item.id}
+                  className="cyber-faq-item"
+                  onToggle={syncFaqToggleState}
+                >
+                  <summary className="cyber-faq-summary">{item.question}</summary>
+                  <div className="cyber-faq-answer">
+                    {item.answer ? (
+                      <p>{item.answer}</p>
+                    ) : (
+                      <p>
+                        Please do not post exploit details in a public GitHub issue. Follow{' '}
+                        <a
+                          href="https://github.com/al-the/isiform/blob/main/SECURITY.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="logspot-feedback-link"
+                        >
+                          SECURITY.md
+                        </a>{' '}
+                        to report issues privately via GitHub Security Advisories or contact Malim
+                        AI Labs Social Enterprise so we can resolve them safely before disclosure.
+                      </p>
+                    )}
+                  </div>
+                </details>
+              ))}
             </section>
+
+            {/* Quiet Responsible Disclosure Callout */}
+            <aside className="cyber-disclosure-bar" aria-label="Responsible disclosure">
+              <div className="cyber-disclosure-copy">
+                <strong>Spotted a security issue?</strong>
+                <span>
+                  Report it privately through GitHub Security Advisories—we review and fix reports
+                  before any public disclosure.
+                </span>
+              </div>
+              <a
+                href="https://github.com/al-the/isiform/blob/main/SECURITY.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline"
+              >
+                Read SECURITY.md
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            </aside>
           </>
         )}
       </main>

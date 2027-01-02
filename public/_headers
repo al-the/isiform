@@ -24,12 +24,6 @@
 /track/*
   X-Robots-Tag: noindex, nofollow
 
-/cybersecurity
-  X-Robots-Tag: noindex, nofollow
-
-/cybersecurity/*
-  X-Robots-Tag: noindex, nofollow
-
 /robots.txt
   Cache-Control: public, max-age=86400
 
