@@ -606,6 +606,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
 
   const [workingForm, setWorkingForm] = useState(() => makeUnsavedWorkingForm());
   const [activeTab, setActiveTab] = useState('editor'); // 'editor' | 'preview' | 'submissions' | 'share' | 'settings' | 'templates'
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState(null);
   const [busyAction, setBusyAction] = useState('');
   const [notificationPermission, setNotificationPermission] = useState(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
@@ -1837,7 +1838,10 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             type="button"
             id="tab-settings"
             className={`nav-link ${activeTab === 'settings' ? 'active' : ''}`}
-            onClick={() => setActiveTab('settings')}
+            onClick={() => {
+              setSettingsSectionRequest(null);
+              setActiveTab('settings');
+            }}
           >
             Settings
           </button>
@@ -1973,7 +1977,10 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             onChangeBlocks={handleBlocksChange}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            onOpenEncryptionSettings={() => setActiveTab('settings')}
+            onOpenEncryptionSettings={() => {
+              setSettingsSectionRequest({ section: 'e2ee', nonce: Date.now() });
+              setActiveTab('settings');
+            }}
           />
         )}
 
@@ -2019,6 +2026,7 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
             submissionCount={activeSubmissionCount}
             getIdToken={user ? getIdToken : null}
             ownerEmail={user?.email || ''}
+            openSectionRequest={settingsSectionRequest}
             onUpdateSettings={handleUpdateSettings}
             onToggleClosed={handleToggleClosed}
             onToggleOwnerEmailNotifications={handleToggleOwnerEmailNotifications}
@@ -2154,13 +2162,14 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
               type="button"
               className={`mobile-sheet-row ${activeTab === 'settings' ? 'active' : ''}`}
               onClick={() => {
+                setSettingsSectionRequest(null);
                 setActiveTab('settings');
                 setMobileMoreOpen(false);
               }}
             >
               <span className="mobile-sheet-row-left">
                 <SlidersHorizontal size={18} />
-                <span>Settings & Webhooks</span>
+                <span>Settings</span>
               </span>
               {workingForm.settings?.e2eeEnabled && (
                 <span className="inline-status e2ee" style={{ fontSize: 12 }}>

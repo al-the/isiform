@@ -54,7 +54,12 @@ function formatLastActive(isoString) {
   return new Date(ts).toLocaleDateString();
 }
 
-export function AiPluginPanel({ form, getIdToken }) {
+export function AiPluginPanel({
+  form,
+  getIdToken,
+  embedded = false,
+  onConnectedCountChange,
+}) {
   const [tokens, setTokens] = useState([]);
   const [oauthGrants, setOauthGrants] = useState([]);
   const [oauthClients, setOauthClients] = useState([]);
@@ -200,6 +205,10 @@ export function AiPluginPanel({ form, getIdToken }) {
   useEffect(() => {
     fetchAllAuthRecords();
   }, [fetchAllAuthRecords]);
+
+  useEffect(() => {
+    onConnectedCountChange?.(oauthGrants.length);
+  }, [oauthGrants.length, onConnectedCountChange]);
 
   // Auto-refresh when returning to this tab after approving Gemini in another tab
   useEffect(() => {
@@ -349,18 +358,20 @@ export function AiPluginPanel({ form, getIdToken }) {
   };
 
   return (
-    <div className="clean-section">
-      <div>
-        <h2
-          className="section-heading"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginBottom: 4 }}
-        >
-          <Sparkles size={15} /> AI Assistant
-        </h2>
-        <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.5 }}>
-          Connect <strong>Google Gemini</strong> so it can help write, organize, and publish forms for you.
-        </p>
-      </div>
+    <div className={embedded ? 'ai-panel-embedded' : 'clean-section'}>
+      {!embedded && (
+        <div>
+          <h2
+            className="section-heading"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginBottom: 4 }}
+          >
+            <Sparkles size={15} /> AI Assistant
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.5 }}>
+            Connect <strong>Google Gemini</strong> so it can help write, organize, and publish forms for you.
+          </p>
+        </div>
+      )}
 
       {error && (
         <div
