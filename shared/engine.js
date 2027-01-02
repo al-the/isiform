@@ -291,22 +291,37 @@ export function getOperatorsForWidgetType(widgetType) {
   ];
 }
 
+function randomCryptoBytes(count) {
+  const buf = new Uint8Array(count);
+  if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(buf);
+    return buf;
+  }
+  throw new Error('Cryptographically secure random generator (crypto.getRandomValues) is unavailable.');
+}
+
 export function createUuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+  const bytes = randomCryptoBytes(16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export function createShortId(length = 6) {
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  const maxByte = Math.floor(256 / alphabet.length) * alphabet.length; // rejection sampling avoids modulo bias
   let out = '';
-  for (let i = 0; i < length; i += 1) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  while (out.length < length) {
+    const bytes = randomCryptoBytes(Math.max(16, length * 2));
+    for (let i = 0; i < bytes.length && out.length < length; i += 1) {
+      if (bytes[i] < maxByte) {
+        out += alphabet[bytes[i] % alphabet.length];
+      }
+    }
   }
   return out;
 }
@@ -793,7 +808,7 @@ export function injectFormMetaIntoHtml(html, meta) {
   );
 
   if (/<\/head>/i.test(out)) {
-    return out.replace(/<\/head>/i, `    ${metaBlock}\n  </head>`);
+    return out.replace(/<\/head>/i, () => `    ${metaBlock}\n  </head>`);
   }
   return `${metaBlock}\n${out}`;
 }
@@ -1509,15 +1524,15 @@ export function deriveRuntimeState(rawBlocks, answers = {}, queryParams = {}, me
   const getValueByFieldUuid = (idOrLabel) => {
     if (!idOrLabel) return '';
     const uuid =
-      answers[idOrLabel] !== undefined ||
-      calculatedValues[idOrLabel] !== undefined ||
-      hiddenValues[idOrLabel] !== undefined
+      Object.prototype.hasOwnProperty.call(answers, idOrLabel) ||
+      Object.prototype.hasOwnProperty.call(calculatedValues, idOrLabel) ||
+      Object.prototype.hasOwnProperty.call(hiddenValues, idOrLabel)
         ? idOrLabel
         : labelToUuid.get(String(idOrLabel).toLowerCase()) || idOrLabel;
 
     if (Object.prototype.hasOwnProperty.call(calculatedValues, uuid)) return calculatedValues[uuid];
     if (Object.prototype.hasOwnProperty.call(hiddenValues, uuid)) return hiddenValues[uuid];
-    return answers[uuid];
+    return Object.prototype.hasOwnProperty.call(answers, uuid) ? answers[uuid] : undefined;
   };
 
   const rawPages = [];
@@ -1771,6 +1786,23 @@ export function resolveNextPageIndex(currentPageIndex, respondentPages, thankYou
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const SAFE_FILE_KEY_RE = /^uploads\/[a-zA-Z0-9_-]{3,40}\/[a-f0-9-]{36}\/[^/]+$/i;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TIME_RE = /^\d{2}:\d{2}(:\d{2})?$/;
+
+function isValidFileUploadEntry(entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  if (typeof entry.key === 'string' && !SAFE_FILE_KEY_RE.test(entry.key)) return false;
+  if (typeof entry.url === 'string') {
+    try {
+      const u = new URL(entry.url);
+      if (u.protocol !== 'https:') return false;
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(entry.key || entry.name || entry.__isiformEncryptedFile === true);
+}
 
 export function evaluateFieldValidity(unit, rawValue) {
   const widgetType = unit.widgetType;
@@ -1782,11 +1814,24 @@ export function evaluateFieldValidity(unit, rawValue) {
 
   if (widgetType === 'MATRIX') {
     const rows = unit.blocks.filter((b) => b.type === 'MATRIX_ROW');
+    const cols = unit.blocks
+      .filter((b) => b.type === 'MATRIX_COLUMN')
+      .map((c) => String(c.payload?.text || '').trim())
+      .filter(Boolean);
     const valObj =
       rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue) ? rawValue : {};
     const answeredAll = rows.every((r) => Boolean(valObj[r.uuid]));
     if (isRequired && !answeredAll) {
       return { valid: false, reason: 'EMPTY', message: 'Please select an option' };
+    }
+    if (cols.length > 0) {
+      const colSet = new Set(cols);
+      for (const r of rows) {
+        const chosen = valObj[r.uuid];
+        if (chosen !== undefined && chosen !== null && chosen !== '' && !colSet.has(String(chosen))) {
+          return { valid: false, reason: 'FORMAT', message: 'Please select a valid matrix column' };
+        }
+      }
     }
     return { valid: true, reason: null, message: '' };
   }
@@ -1820,12 +1865,17 @@ export function evaluateFieldValidity(unit, rawValue) {
   }
 
   if (widgetType === 'INPUT_EMAIL') {
-    if (!EMAIL_REGEX.test(String(rawValue).trim())) {
+    const str = String(rawValue).trim();
+    if (str.length > 254 || !EMAIL_REGEX.test(str)) {
       return { valid: false, reason: 'FORMAT', message: 'Please enter a valid email' };
     }
   } else if (widgetType === 'INPUT_LINK') {
+    const str = String(rawValue).trim();
+    if (str.length > 2048) {
+      return { valid: false, reason: 'FORMAT', message: 'Please enter a valid URL' };
+    }
     try {
-      const u = new URL(String(rawValue).trim());
+      const u = new URL(str);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') {
         return { valid: false, reason: 'FORMAT', message: 'Please enter a valid URL' };
       }
@@ -1835,7 +1885,7 @@ export function evaluateFieldValidity(unit, rawValue) {
   } else if (widgetType === 'INPUT_PHONE_NUMBER') {
     const str = String(rawValue).trim();
     const digitsOnly = str.replace(/\D/g, '');
-    if (!/^[+\d\s\-().]+$/.test(str) || digitsOnly.length < 6 || digitsOnly.length > 16) {
+    if (str.length > 64 || !/^[+\d\s\-().]+$/.test(str) || digitsOnly.length < 6 || digitsOnly.length > 16) {
       return { valid: false, reason: 'FORMAT', message: 'Please enter a valid phone number' };
     }
   } else if (widgetType === 'INPUT_NUMBER') {
@@ -1850,15 +1900,108 @@ export function evaluateFieldValidity(unit, rawValue) {
     if (payload.max !== undefined && payload.max !== '' && n > Number(payload.max)) {
       return { valid: false, reason: 'FORMAT', message: `Value must be at most ${payload.max}` };
     }
+  } else if (widgetType === 'LINEAR_SCALE') {
+    const n = toNumber(rawValue);
+    const payload = unit.blocks?.[0]?.payload || {};
+    const min = Number.isFinite(Number(payload.min)) ? Number(payload.min) : 1;
+    const max = Number.isFinite(Number(payload.max)) ? Number(payload.max) : 5;
+    if (Number.isNaN(n) || n < min || n > max) {
+      return { valid: false, reason: 'FORMAT', message: `Value must be between ${min} and ${max}` };
+    }
+  } else if (widgetType === 'RATING') {
+    const n = toNumber(rawValue);
+    const payload = unit.blocks?.[0]?.payload || {};
+    const maxStars = Number.isFinite(Number(payload.maxStars)) ? Number(payload.maxStars) : 5;
+    if (Number.isNaN(n) || !Number.isInteger(n) || n < 1 || n > maxStars) {
+      return { valid: false, reason: 'FORMAT', message: `Rating must be between 1 and ${maxStars}` };
+    }
+  } else if (widgetType === 'YES_NO') {
+    const payload = unit.blocks?.[0]?.payload || {};
+    const yesLabel = String(payload.yesLabel || 'Yes');
+    const noLabel = String(payload.noLabel || 'No');
+    const allowed = new Set([yesLabel, noLabel, 'Yes', 'No']);
+    if (!allowed.has(String(rawValue))) {
+      return { valid: false, reason: 'FORMAT', message: 'Please select a valid option' };
+    }
+  } else if (widgetType === 'MULTIPLE_CHOICE_OPTION' || widgetType === 'DROPDOWN_OPTION') {
+    const optionTexts = (unit.blocks || [])
+      .filter((b) => b.type === widgetType)
+      .map((b) => String(b.payload?.text || '').trim())
+      .filter(Boolean);
+    const hasOther = (unit.blocks || []).some((b) => b.payload?.isOtherOption === true);
+    if (optionTexts.length > 0 && !hasOther && !optionTexts.includes(String(rawValue).trim())) {
+      return { valid: false, reason: 'FORMAT', message: 'Please select a valid option' };
+    }
+  } else if (
+    widgetType === 'CHECKBOX' ||
+    widgetType === 'MULTI_SELECT_OPTION' ||
+    widgetType === 'RANKING_OPTION'
+  ) {
+    const optionTexts = (unit.blocks || [])
+      .filter((b) => b.type === widgetType)
+      .map((b) => String(b.payload?.text || '').trim())
+      .filter(Boolean);
+    const hasOther = (unit.blocks || []).some((b) => b.payload?.isOtherOption === true);
+    if (optionTexts.length > 0 && !hasOther) {
+      const optionSet = new Set(optionTexts);
+      const selected = Array.isArray(rawValue) ? rawValue : [rawValue];
+      if (selected.some((v) => !optionSet.has(String(v).trim()))) {
+        return { valid: false, reason: 'FORMAT', message: 'Please select valid options' };
+      }
+    }
+  } else if (widgetType === 'INPUT_DATE') {
+    if (!ISO_DATE_RE.test(String(rawValue).trim())) {
+      return { valid: false, reason: 'FORMAT', message: 'Please enter a valid date (YYYY-MM-DD)' };
+    }
+  } else if (widgetType === 'INPUT_TIME') {
+    if (!ISO_TIME_RE.test(String(rawValue).trim())) {
+      return { valid: false, reason: 'FORMAT', message: 'Please enter a valid time (HH:MM)' };
+    }
+  } else if (widgetType === 'FILE_UPLOAD') {
+    const entries = Array.isArray(rawValue) ? rawValue : [rawValue];
+    if (entries.length === 0 || !entries.every(isValidFileUploadEntry)) {
+      return { valid: false, reason: 'FORMAT', message: 'Invalid file upload attachment' };
+    }
   }
 
   return { valid: true, reason: null, message: '' };
 }
 
+function isDisallowedEmbedHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (
+    h === 'isiform.dev' ||
+    h.endsWith('.isiform.dev') ||
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h === '127.0.0.1' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    h.startsWith('127.') ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    h.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(h) ||
+    h.startsWith('fe80:') ||
+    h.startsWith('fc') ||
+    h.startsWith('fd')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function parseEmbedMedia(rawUrl, blockType = 'EMBED') {
   const url = String(rawUrl || '').trim();
   if (!url) return null;
-  if (blockType === 'IMAGE' && (url.startsWith('/') || /^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(url))) {
+  if (
+    blockType === 'IMAGE' &&
+    ((url.startsWith('/') && !url.startsWith('//')) ||
+      /^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(url))
+  ) {
     return { kind: 'image', src: url };
   }
   let parsed;
@@ -1867,18 +2010,25 @@ export function parseEmbedMedia(rawUrl, blockType = 'EMBED') {
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
 
   const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
   const pathname = parsed.pathname || '';
 
   if (blockType === 'IMAGE') {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
     return { kind: 'image', src: parsed.toString() };
   }
 
   if (blockType === 'EMBED_AUDIO') {
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (isDisallowedEmbedHost(parsed.hostname)) return null;
     return { kind: 'audio', src: parsed.toString() };
   }
+
+  // EMBED and EMBED_VIDEO require HTTPS and cannot target same-origin or internal/private hosts
+  if (parsed.protocol !== 'https:') return null;
+  if (isDisallowedEmbedHost(parsed.hostname)) return null;
 
   if (blockType === 'EMBED_VIDEO') {
     // Direct video file
@@ -1904,16 +2054,17 @@ export function parseEmbedMedia(rawUrl, blockType = 'EMBED') {
       if (id) return { kind: 'iframe', src: `https://www.youtube.com/embed/${encodeURIComponent(id)}` };
     }
     // Vimeo
-    if (host === 'vimeo.com') {
-      const m = pathname.match(/^\/(\d+)/);
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const m = pathname.match(/^\/(?:video\/)?(\d+)/);
       if (m) return { kind: 'iframe', src: `https://player.vimeo.com/video/${m[1]}` };
     }
     // Loom
     if (host === 'loom.com') {
-      const m = pathname.match(/^\/share\/([a-zA-Z0-9]+)/);
+      const m = pathname.match(/^\/(?:share|embed)\/([a-zA-Z0-9]+)/);
       if (m) return { kind: 'iframe', src: `https://www.loom.com/embed/${m[1]}` };
     }
-    return { kind: 'iframe', src: parsed.toString() };
+    // Restrict EMBED_VIDEO iframes strictly to allowlisted video providers
+    return null;
   }
 
   return { kind: 'iframe', src: parsed.toString() };

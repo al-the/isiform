@@ -43,7 +43,8 @@ export async function onRequest(context) {
 
   const headers = new Headers();
   for (const [key, value] of request.headers.entries()) {
-    if (!HOP_BY_HOP_REQUEST_HEADERS.has(key.toLowerCase())) {
+    const lowerKey = key.toLowerCase();
+    if (!HOP_BY_HOP_REQUEST_HEADERS.has(lowerKey) && !lowerKey.startsWith('x-isiform-')) {
       headers.set(key, value);
     }
   }
@@ -59,6 +60,9 @@ export async function onRequest(context) {
   headers.set('X-Forwarded-Host', publicParsed.host);
   headers.set('X-Forwarded-Proto', publicParsed.protocol.replace(':', ''));
   headers.set('X-Isiform-Public-Origin', publicOrigin);
+  if (env?.PROXY_SHARED_SECRET) {
+    headers.set('X-Isiform-Proxy-Auth', String(env.PROXY_SHARED_SECRET));
+  }
 
   const method = request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';

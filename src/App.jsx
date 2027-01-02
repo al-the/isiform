@@ -1364,6 +1364,9 @@ function StudioWorkspace({ initialOpenEditor = false, onOpenRoadmap }) {
       ? workingForm.settings || DEFAULT_FORM_SETTINGS
       : { ...DEFAULT_FORM_SETTINGS, ...parseSafe(sourceForm.settingsJson, {}) };
     const settings = JSON.parse(JSON.stringify(rawSettings));
+    // Never reuse an existing E2EE keypair across duplicated forms (RISK-19)
+    settings.e2eeEnabled = false;
+    settings.e2eePublicKey = '';
 
     const sourceWsId = sourceForm.workspaceId || persistableActiveWorkspaceId;
     const targetWsId = cloudWorkspaces.some((w) => w.id === sourceWsId)

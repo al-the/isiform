@@ -199,7 +199,20 @@ export default function OAuthConsentPage() {
       if (!resp.ok || !data.redirectUrl) {
         throw new Error(data.error || 'Unable to complete authorization.');
       }
-      window.location.assign(data.redirectUrl);
+      let safeRedirectUrl = '';
+      try {
+        const parsed = new URL(data.redirectUrl);
+        const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+        if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopback)) {
+          safeRedirectUrl = parsed.toString();
+        }
+      } catch {
+        safeRedirectUrl = '';
+      }
+      if (!safeRedirectUrl) {
+        throw new Error('Blocked unsafe OAuth redirect destination.');
+      }
+      window.location.assign(safeRedirectUrl);
     } catch (err) {
       setErrorMsg(err?.message || 'Unable to complete authorization.');
       setSubmitting('');
@@ -258,12 +271,18 @@ export default function OAuthConsentPage() {
                   Authorize {context.clientName}
                 </h1>
                 <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.55 }}>
-                  <span>{context.clientName}</span>
+                  <span>{context.clientType === 'dynamic' ? 'Unverified dynamic app' : 'Your manual OAuth client'}</span>
                   <span style={{ margin: '0 6px' }}>·</span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
+                  <span>Redirects to </span>
+                  <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, color: 'var(--fg)' }}>
                     {context.redirectHost}
-                  </span>
+                  </strong>
                 </p>
+                {context.clientType === 'dynamic' && (
+                  <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+                    Verify that <code style={{ fontFamily: 'var(--font-mono)' }}>{context.redirectHost}</code> belongs to the AI tool you expect before clicking Allow access.
+                  </p>
+                )}
               </div>
 
               {errorMsg && (

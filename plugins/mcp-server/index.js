@@ -12,8 +12,27 @@
 
 import readline from 'node:readline';
 
-const API_URL = String(process.env.ISIFORM_API_URL || 'https://isiform.dev').replace(/\/+$/, '');
+const RAW_API_URL = String(process.env.ISIFORM_API_URL || 'https://isiform.dev').replace(/\/+$/, '');
 const API_KEY = String(process.env.ISIFORM_API_KEY || '').trim();
+const REQUEST_TIMEOUT_MS = 15_000;
+const MAX_LINE_BYTES = 1_048_576; // 1 MB
+
+function validateApiBaseUrl(raw) {
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid ISIFORM_API_URL: "${raw}"`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+    throw new Error('ISIFORM_API_URL must use https:// (http:// is allowed only for localhost/loopback).');
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
+const API_URL = validateApiBaseUrl(RAW_API_URL);
 const MCP_ENDPOINT = `${API_URL}/api/ai/mcp`;
 
 function writeResponse(obj) {
@@ -29,11 +48,19 @@ async function forwardRpc(message) {
     headers.Authorization = `Bearer ${API_KEY}`;
   }
 
-  const resp = await fetch(MCP_ENDPOINT, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(message),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let resp;
+  try {
+    resp = await fetch(MCP_ENDPOINT, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(message),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (resp.status === 204) return null;
 
@@ -42,11 +69,11 @@ async function forwardRpc(message) {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error(`Unexpected response (${resp.status}) from ${MCP_ENDPOINT}: ${text.slice(0, 200)}`);
+    throw new Error(`Unexpected non-JSON response (HTTP ${resp.status}) from isiform MCP endpoint.`);
   }
 
   if (!resp.ok && !data?.error) {
-    throw new Error(data?.message || `HTTP ${resp.status} from ${MCP_ENDPOINT}`);
+    throw new Error(data?.message || `HTTP ${resp.status} from isiform MCP endpoint.`);
   }
   return data;
 }
@@ -63,6 +90,14 @@ const rl = readline.createInterface({
 });
 
 rl.on('line', async (line) => {
+  if (Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) {
+    writeResponse({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Request exceeds maximum allowed size.' },
+    });
+    return;
+  }
   const trimmed = line.trim();
   if (!trimmed) return;
 

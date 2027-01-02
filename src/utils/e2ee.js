@@ -60,8 +60,8 @@ async function deriveAesGcmKeyV1(privateCryptoKey, publicCryptoKey) {
   );
 }
 
-// Hardened E2EE_V2 key derivation (HKDF-SHA-256 with random 16-byte salt & context info)
-async function deriveAesGcmKeyV2(privateCryptoKey, publicCryptoKey, saltBytes) {
+// Hardened E2EE_V2/V3 key derivation (HKDF-SHA-256 with random 16-byte salt & versioned domain info)
+async function deriveAesGcmKeyHkdf(privateCryptoKey, publicCryptoKey, saltBytes, infoLabel) {
   const c = getCryptoSubtle();
   const sharedBits = await c.subtle.deriveBits(
     { name: 'ECDH', public: publicCryptoKey },
@@ -69,7 +69,7 @@ async function deriveAesGcmKeyV2(privateCryptoKey, publicCryptoKey, saltBytes) {
     256
   );
   const hkdfBaseKey = await c.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
-  const info = new TextEncoder().encode('isiform-e2ee-v2|ECDH-P256-HKDF-AES256GCM');
+  const info = new TextEncoder().encode(infoLabel);
   return c.subtle.deriveKey(
     {
       name: 'HKDF',
@@ -84,11 +84,36 @@ async function deriveAesGcmKeyV2(privateCryptoKey, publicCryptoKey, saltBytes) {
   );
 }
 
-function buildEnvelopeAad(version, algorithm, ephemeralPublicKey, saltB64) {
+export async function computePublicKeyThumbprint(encodedPublicKey) {
+  const c = getCryptoSubtle();
+  const raw = new TextEncoder().encode(String(encodedPublicKey || '').trim());
+  const digest = await c.subtle.digest('SHA-256', raw);
+  return bytesToBase64(new Uint8Array(digest)).slice(0, 32);
+}
+
+async function computePublicKeyThumbprintFromPrivateJwk(privJwk) {
+  // Reconstruct canonical public JWK coordinates (crv, kty, x, y) for stable thumbprint matching
+  const canonical = JSON.stringify({
+    crv: privJwk?.crv || 'P-256',
+    kty: privJwk?.kty || 'EC',
+    x: privJwk?.x || '',
+    y: privJwk?.y || '',
+  });
+  const c = getCryptoSubtle();
+  const digest = await c.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+  return bytesToBase64(new Uint8Array(digest)).slice(0, 32);
+}
+
+function buildEnvelopeAad(version, algorithm, ephemeralPublicKey, saltB64, { formId = '', keyThumbprint = '' } = {}) {
+  if (version === 'E2EE_V3') {
+    return new TextEncoder().encode(
+      `${version}|${algorithm}|${String(formId)}|${String(keyThumbprint)}|${ephemeralPublicKey}|${saltB64}`
+    );
+  }
   return new TextEncoder().encode(`${version}|${algorithm}|${ephemeralPublicKey}|${saltB64}`);
 }
 
-export async function encryptSubmissionPayload(encodedPublicKey, payloadObj) {
+export async function encryptSubmissionPayload(encodedPublicKey, payloadObj, options = {}) {
   const c = getCryptoSubtle();
   const recipientPubJwk = JSON.parse(atob(encodedPublicKey));
   const recipientPubKey = await c.subtle.importKey(
@@ -107,14 +132,30 @@ export async function encryptSubmissionPayload(encodedPublicKey, payloadObj) {
   const ephemeralPubJwk = await c.subtle.exportKey('jwk', ephemeralPair.publicKey);
   const ephemeralPublicKey = btoa(JSON.stringify(ephemeralPubJwk));
 
-  const version = 'E2EE_V2';
+  const cleanFormId = typeof options?.formId === 'string' ? options.formId.trim() : '';
+  const useV3 = Boolean(cleanFormId);
+  const version = useV3 ? 'E2EE_V3' : 'E2EE_V2';
   const algorithm = 'ECDH-P256-HKDF-AES256GCM';
   const saltBytes = c.getRandomValues(new Uint8Array(16));
   const saltB64 = bytesToBase64(saltBytes);
-  const aesKey = await deriveAesGcmKeyV2(ephemeralPair.privateKey, recipientPubKey, saltBytes);
+  const infoLabel = useV3
+    ? 'isiform-e2ee-v3|ECDH-P256-HKDF-AES256GCM'
+    : 'isiform-e2ee-v2|ECDH-P256-HKDF-AES256GCM';
+  const aesKey = await deriveAesGcmKeyHkdf(
+    ephemeralPair.privateKey,
+    recipientPubKey,
+    saltBytes,
+    infoLabel
+  );
 
+  const keyThumbprint = useV3
+    ? await computePublicKeyThumbprintFromPrivateJwk(recipientPubJwk)
+    : '';
   const iv = c.getRandomValues(new Uint8Array(12));
-  const additionalData = buildEnvelopeAad(version, algorithm, ephemeralPublicKey, saltB64);
+  const additionalData = buildEnvelopeAad(version, algorithm, ephemeralPublicKey, saltB64, {
+    formId: cleanFormId,
+    keyThumbprint,
+  });
   const encodedPlaintext = new TextEncoder().encode(JSON.stringify(payloadObj));
   const cipherBuffer = await c.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData },
@@ -125,6 +166,7 @@ export async function encryptSubmissionPayload(encodedPublicKey, payloadObj) {
   return {
     version,
     algorithm,
+    ...(useV3 ? { formId: cleanFormId, keyThumbprint } : {}),
     ephemeralPublicKey,
     salt: saltB64,
     iv: bytesToBase64(iv),
@@ -132,12 +174,12 @@ export async function encryptSubmissionPayload(encodedPublicKey, payloadObj) {
   };
 }
 
-export async function decryptSubmissionPayload(secretKeyString, envelope) {
+export async function decryptSubmissionPayload(secretKeyString, envelope, options = {}) {
   const c = getCryptoSubtle();
   if (
     !secretKeyString ||
     !envelope ||
-    (envelope.version !== 'E2EE_V1' && envelope.version !== 'E2EE_V2')
+    (envelope.version !== 'E2EE_V1' && envelope.version !== 'E2EE_V2' && envelope.version !== 'E2EE_V3')
   ) {
     throw new Error('Invalid encrypted envelope or secret key.');
   }
@@ -161,13 +203,52 @@ export async function decryptSubmissionPayload(secretKeyString, envelope) {
   );
 
   const iv = base64ToBytes(envelope.iv);
+  if (iv.byteLength !== 12) {
+    throw new Error('Invalid AES-GCM IV length.');
+  }
   const ciphertext = base64ToBytes(envelope.ciphertext);
 
   let plainBuffer;
-  if (envelope.version === 'E2EE_V2') {
+  if (envelope.version === 'E2EE_V3') {
+    if (!envelope.salt) throw new Error('Missing salt in E2EE_V3 envelope.');
+    const expectedFormId = typeof options?.expectedFormId === 'string' ? options.expectedFormId.trim() : '';
+    const envelopeFormId = typeof envelope.formId === 'string' ? envelope.formId.trim() : '';
+    if (expectedFormId && envelopeFormId && envelopeFormId !== expectedFormId) {
+      throw new Error('Encrypted submission belongs to a different form (formId mismatch).');
+    }
+    const boundFormId = expectedFormId || envelopeFormId;
+    const derivedThumbprint = await computePublicKeyThumbprintFromPrivateJwk(privJwk);
+    if (envelope.keyThumbprint && envelope.keyThumbprint !== derivedThumbprint) {
+      throw new Error('Encrypted submission key thumbprint mismatch.');
+    }
+    const saltBytes = base64ToBytes(envelope.salt);
+    const aesKey = await deriveAesGcmKeyHkdf(
+      privKey,
+      ephPubKey,
+      saltBytes,
+      'isiform-e2ee-v3|ECDH-P256-HKDF-AES256GCM'
+    );
+    const additionalData = buildEnvelopeAad(
+      'E2EE_V3',
+      envelope.algorithm || 'ECDH-P256-HKDF-AES256GCM',
+      envelope.ephemeralPublicKey,
+      envelope.salt,
+      { formId: boundFormId, keyThumbprint: derivedThumbprint }
+    );
+    plainBuffer = await c.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData },
+      aesKey,
+      ciphertext
+    );
+  } else if (envelope.version === 'E2EE_V2') {
     if (!envelope.salt) throw new Error('Missing salt in E2EE_V2 envelope.');
     const saltBytes = base64ToBytes(envelope.salt);
-    const aesKey = await deriveAesGcmKeyV2(privKey, ephPubKey, saltBytes);
+    const aesKey = await deriveAesGcmKeyHkdf(
+      privKey,
+      ephPubKey,
+      saltBytes,
+      'isiform-e2ee-v2|ECDH-P256-HKDF-AES256GCM'
+    );
     const additionalData = buildEnvelopeAad(
       envelope.version,
       envelope.algorithm || 'ECDH-P256-HKDF-AES256GCM',

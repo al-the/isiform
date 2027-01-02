@@ -23,14 +23,17 @@ test('canonical docs/cybersecurity/2027-01-02.md parses cleanly with valid metri
   assert.equal(report.slug, '2027-01-02');
   assert.equal(report.date, '2027-01-02');
   assert.equal(report.period, 'January 2027');
+  assert.equal(report.statusTone, 'green');
   assert.equal(report.metrics.prodCves, 0);
+  assert.equal(report.metrics.devCves, 0);
   assert.equal(report.metrics.incidents, 0);
   assert.equal(report.metrics.openCritical, 0);
-  assert.equal(report.metrics.openHigh, 4);
-  assert.equal(report.metrics.openMedium, 11);
-  assert.equal(report.metrics.openLow, 6);
+  assert.equal(report.metrics.openHigh, 0);
+  assert.equal(report.metrics.openMedium, 0);
+  assert.equal(report.metrics.openLow, 0);
   assert.ok(report.blocks.some((b) => b.type === 'table'));
   assert.ok(report.blocks.some((b) => b.type === 'heading' && b.level === 2));
+  assert.equal(/action required|action queued/i.test(raw), false);
 });
 
 test('resolveReportBySlug matches exact date and YYYY-MM month prefix', () => {

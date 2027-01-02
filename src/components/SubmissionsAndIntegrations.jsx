@@ -63,13 +63,15 @@ function isEncryptedEnvelope(parsed) {
   return Boolean(
     parsed &&
       !Array.isArray(parsed) &&
-      (parsed.version === 'E2EE_V1' || parsed.version === 'E2EE_V2')
+      (parsed.version === 'E2EE_V1' || parsed.version === 'E2EE_V2' || parsed.version === 'E2EE_V3')
   );
 }
 
+const SAFE_RASTER_DATA_URI_RE = /^data:image\/(png|jpeg|webp);base64,/i;
+
 function sanitizeCsvCell(raw) {
   const str = String(raw ?? '');
-  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  const safe = /^[\s\u0000-\u001F]*[=+\-@|]/.test(str) ? `'${str}` : str;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -87,6 +89,13 @@ export function SubmissionsPanel({
   const [secretKeyInput, setSecretKeyInput] = useState('');
   const [decryptedBySubId, setDecryptedBySubId] = useState({});
   const [decryptError, setDecryptError] = useState('');
+
+  // Clear in-memory E2EE secret key when switching between forms
+  useEffect(() => {
+    setSecretKeyInput('');
+    setDecryptedBySubId({});
+    setDecryptError('');
+  }, [form?.id]);
 
   const hasEncryptedRows = submissions.some((s) =>
     isEncryptedEnvelope(parseSafe(s.responsesJson, null))
@@ -106,7 +115,9 @@ export function SubmissionsPanel({
         const parsed = parseSafe(sub.responsesJson, null);
         if (isEncryptedEnvelope(parsed)) {
           try {
-            const plain = await decryptSubmissionPayload(secretKeyInput.trim(), parsed);
+            const plain = await decryptSubmissionPayload(secretKeyInput.trim(), parsed, {
+              expectedFormId: form?.id,
+            });
             nextMap[sub.id] = plain.responses || [];
           } catch {
             failed = true;
@@ -126,7 +137,7 @@ export function SubmissionsPanel({
     return () => {
       active = false;
     };
-  }, [secretKeyInput, submissions]);
+  }, [secretKeyInput, submissions, form?.id]);
 
   const getRowResponses = (sub) => {
     const parsed = parseSafe(sub.responsesJson, []);
@@ -287,7 +298,7 @@ export function SubmissionsPanel({
     a.href = url;
     a.download = `${form.id}-responses.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -385,6 +396,7 @@ export function SubmissionsPanel({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: '1 1 260px', justifyContent: 'flex-end' }}>
               <input
                 type="password"
+                autoComplete="new-password"
                 aria-label="Form secret key"
                 className="compact-input"
                 style={{ flex: '1 1 180px', minWidth: 160, fontFamily: 'var(--font-mono)' }}
@@ -484,7 +496,7 @@ export function SubmissionsPanel({
                           );
                         }
                         const ans = byQid.get(q.id);
-                        if (typeof ans === 'string' && ans.startsWith('data:image/')) {
+                        if (typeof ans === 'string' && SAFE_RASTER_DATA_URI_RE.test(ans)) {
                           return (
                             <td key={q.id}>
                               <img
@@ -996,6 +1008,7 @@ export function SettingsAndWebhooksPanel({
   );
 
   useEffect(() => {
+    setGeneratedSecretKey('');
     if (petitionGoalNum > 0) {
       setLastFinitePetitionGoal(petitionGoalNum);
       setPetitionGoalDraft(String(petitionGoalNum));
@@ -1008,6 +1021,8 @@ export function SettingsAndWebhooksPanel({
     await onUpdateSettings({
       e2eeEnabled: true,
       e2eePublicKey: pair.publicKey,
+      // Zero-knowledge default (RISK-06): keep respondent email receipts off unless explicitly re-enabled
+      autoEmailReceipt: false,
     });
     // Auto-download secret key file for client-side E2EE decryption
     const blob = new Blob([pair.secretKey], { type: 'text/plain;charset=utf-8;' });
@@ -1016,7 +1031,7 @@ export function SettingsAndWebhooksPanel({
     a.href = url;
     a.download = `isiform-secret-key-${form.id}.txt`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const disableE2eeMode = async () => {
@@ -1121,10 +1136,21 @@ export function SettingsAndWebhooksPanel({
             <input
               type="checkbox"
               name="autoEmailReceipt"
-              checked={settings.autoEmailReceipt !== false}
+              checked={
+                settings.e2eeEnabled
+                  ? settings.autoEmailReceipt === true
+                  : settings.autoEmailReceipt !== false
+              }
               onChange={(e) => onUpdateSettings({ autoEmailReceipt: e.target.checked })}
             />
-            Automatically email an HTML copy to respondent when an email field is filled
+            <span>
+              Automatically email an HTML copy to respondent when an email field is filled
+              {settings.e2eeEnabled && (
+                <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--fg-muted)' }}>
+                  (off by default in E2EE mode so respondent emails never leave encrypted storage)
+                </span>
+              )}
+            </span>
           </label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <input

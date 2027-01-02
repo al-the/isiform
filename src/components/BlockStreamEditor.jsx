@@ -1736,7 +1736,7 @@ export default function BlockStreamEditor({
                   <iframe
                     src={media.src}
                     title="Embedded webpage"
-                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                    sandbox="allow-scripts allow-presentation"
                     referrerPolicy="no-referrer"
                     style={{
                       width: '100%',
