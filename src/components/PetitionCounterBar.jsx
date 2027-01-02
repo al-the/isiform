@@ -124,8 +124,13 @@ export default function PetitionCounterBar({
         </span>
 
         {progress.isInfinity ? (
-          <span className="petition-meta-tag" aria-label="Unlimited target">
-            <span aria-hidden="true">♾️</span> Open goal
+          <span className="petition-meta-tag is-infinity" aria-label="Unlimited target">
+            <span className="petition-meta-desktop-only">
+              <span aria-hidden="true">♾️</span> Open goal
+            </span>
+            <span className="petition-meta-mobile-only" aria-hidden="true">
+              {isClosed ? 'Closed' : 'Live'}
+            </span>
           </span>
         ) : (
           <span className="petition-meta-tag tabular-nums">{progress.percent}%</span>
@@ -133,6 +138,10 @@ export default function PetitionCounterBar({
       </div>
 
       <div className="petition-counter-readout" aria-live="polite" aria-atomic="true">
+        <span
+          className={`petition-live-dot petition-mobile-dot${isClosed ? ' is-closed' : ''}`}
+          aria-hidden="true"
+        />
         <span className={`petition-count-value tabular-nums${isPulsing ? ' is-pulsing' : ''}`}>
           {formattedDisplayCount}
         </span>

@@ -44,6 +44,7 @@ Welcome to the public roadmap and contribution ledger for **[isiform](https://is
 
 | Date | Type | Feature or Issue Solved | Contributor | Ref |
 | --- | --- | --- | --- | --- |
+| 2027-01-02 | UI | **Borderless Live Petition Bar & Compact Mobile Header** — Removed the outer card border on live petition forms so the bar blends seamlessly above the sheet, and simplified the mobile layout into a compact two-line counter and animated prismatic bar. | @al-the, @antigravity | main |
 | 2027-01-02 | UI | **Transparent Top-Mounted Live Petition Bar** — Positioned the live petition counter bar cleanly above the form sheet with a transparent card finish on published forms while keeping the in-sheet preview layout intact. | @al-the, @antigravity | main |
 | 2027-01-02 | Feature | **Live Petition Counter Bar** — Form creators can now turn on a live petition mode in Settings to show respondents an animated prismatic submission counter bar on Preview and published forms, tracking progress toward either a custom target goal or an open-ended infinity (♾️) target in real time. | @al-the, @antigravity | main |
 | 2027-01-02 | Feature | **Desktop Center & Left Alignment for Text, Images & Videos** — Form creators on desktop can now center or left-align titles, headings, paragraphs, captions, and embedded images or videos across the form page—using the alignment buttons right after the link icon when highlighting text, or directly on image and video controls. | @al-the, @antigravity | main |
